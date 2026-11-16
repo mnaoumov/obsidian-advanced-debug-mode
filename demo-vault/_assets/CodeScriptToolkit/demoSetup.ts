@@ -1,34 +1,54 @@
 import type { App } from 'obsidian';
 
-import { Notice } from 'obsidian';
 import { configureCommunityPlugin } from '@mnaoumov/obsidian-lib/community-plugins';
+import { Notice } from 'obsidian';
 
 const PLUGIN_ID = 'advanced-debug-mode';
 
 interface DemoSettingsPatch {
-  debugSwitches?: Record<string, boolean>;
-  defaultPluginLoadDelayInMilliseconds?: number;
-  shouldDelayPluginLoading?: boolean;
-  shouldIncludeAsyncLongStackTraces?: boolean;
-  shouldIncludeInternalStackFrames?: boolean;
-  shouldIncludeLongStackTraces?: boolean;
-  shouldIncludeTimedOutTasksDetails?: boolean;
-  shouldTimeoutLongRunningTasks?: boolean;
-  stackTraceLimit?: number;
+  readonly debugSwitches?: Record<string, boolean>;
+  readonly defaultPluginLoadDelayInMilliseconds?: number;
+  readonly shouldDelayPluginLoading?: boolean;
+  readonly shouldIncludeAsyncLongStackTraces?: boolean;
+  readonly shouldIncludeInternalStackFrames?: boolean;
+  readonly shouldIncludeLongStackTraces?: boolean;
+  readonly shouldIncludeTimedOutTasksDetails?: boolean;
+  readonly shouldTimeoutLongRunningTasks?: boolean;
+  readonly stackTraceLimit?: number;
 }
 
 /**
- * Turns Obsidian's own debug mode on or off.
+ * Fires the app-wide shared abort, cancelling whichever long-running operation is in flight — in any
+ * plugin built on `@mnaoumov/obsidian-lib`, not just this one.
  *
- * This is not a plugin setting — it is `app.debugMode()`, backed by the `DebugMode` local-storage key,
- * which is why the plugin wraps it in the first place. Obsidian reloads its plugins afterwards so the
- * source maps take effect.
+ * Safe to press with nothing running: the abort is signalled, no listener hears it, and the controller
+ * replaces its signal with a fresh one, so the next operation is not born cancelled.
  *
- * Manual equivalent: toggle **Debug mode** in **Settings -> Community plugins -> Advanced Debug Mode**.
+ * Manual equivalent: **`Advanced Debug Mode`: Abort the running operation** in the Command Palette, or the
+ * **Abort** button in the plugin's settings.
  */
-export function setDebugMode(app: App, isEnabled: boolean): void {
-  new Notice(isEnabled ? 'Turning debug mode on — plugins reload.' : 'Turning debug mode off — plugins reload.');
-  app.debugMode(isEnabled);
+export function abortSharedOperation(app: App): void {
+  app.commands.executeCommandById(`${PLUGIN_ID}:abort-shared-operation`);
+}
+
+/**
+ * Applies a settings patch, live, through the plugin's own settings component.
+ *
+ * Manual equivalent: change the same option in **Settings -> Community plugins -> `Advanced Debug Mode`**.
+ */
+export async function changeSettings(app: App, patch: DemoSettingsPatch): Promise<void> {
+  await configureCommunityPlugin({ app, pluginId: PLUGIN_ID, settings: patch });
+  new Notice('Applied.');
+}
+
+/**
+ * Opens the Plugin debug messages view: every installed plugin with a checkbox, a filter, and all on / all off.
+ *
+ * Manual equivalent: **`Advanced Debug Mode`: Open plugin debug messages** in the Command Palette, the bug icon in the
+ * ribbon, or **Open as a view** in the plugin's settings.
+ */
+export function openPluginDebugMessagesView(app: App): void {
+  app.commands.executeCommandById(`${PLUGIN_ID}:open-plugin-debug-messages-view`);
 }
 
 /**
@@ -45,44 +65,24 @@ export function reportDebugMode(app: App): void {
 }
 
 /**
- * Applies a settings patch, live, through the plugin's own settings component.
+ * Turns Obsidian's own debug mode on or off.
  *
- * Manual equivalent: change the same option in **Settings -> Community plugins -> Advanced Debug Mode**.
+ * This is not a plugin setting — it is `app.debugMode()`, backed by the `DebugMode` local-storage key,
+ * which is why the plugin wraps it in the first place. Obsidian reloads its plugins afterwards so the
+ * source maps take effect.
+ *
+ * Manual equivalent: toggle **Debug mode** in **Settings -> Community plugins -> `Advanced Debug Mode`**.
  */
-export async function changeSettings(app: App, patch: DemoSettingsPatch): Promise<void> {
-  await configureCommunityPlugin({ app, pluginId: PLUGIN_ID, settings: patch });
-  new Notice('Applied.');
+export function setDebugMode(app: App, isEnabled: boolean): void {
+  new Notice(isEnabled ? 'Turning debug mode on — plugins reload.' : 'Turning debug mode off — plugins reload.');
+  app.debugMode(isEnabled);
 }
 
 /**
  * Shows or hides the floating DevTools button.
  *
- * Manual equivalent: **Advanced Debug Mode: Toggle DevTools button** in the Command Palette.
+ * Manual equivalent: **`Advanced Debug Mode`: Toggle DevTools button** in the Command Palette.
  */
 export function toggleDevToolsButton(app: App): void {
   app.commands.executeCommandById(`${PLUGIN_ID}:toggle-dev-tools-button`);
-}
-
-/**
- * Fires the app-wide shared abort, cancelling whichever long-running operation is in flight — in any
- * plugin built on `@mnaoumov/obsidian-lib`, not just this one.
- *
- * Safe to press with nothing running: the abort is signalled, no listener hears it, and the controller
- * replaces its signal with a fresh one, so the next operation is not born cancelled.
- *
- * Manual equivalent: **Advanced Debug Mode: Abort the running operation** in the Command Palette, or the
- * **Abort** button in the plugin's settings.
- */
-export function abortSharedOperation(app: App): void {
-  app.commands.executeCommandById(`${PLUGIN_ID}:abort-shared-operation`);
-}
-
-/**
- * Opens the Plugin debug messages view: every installed plugin with a checkbox, a filter, and all on / all off.
- *
- * Manual equivalent: **Advanced Debug Mode: Open plugin debug messages** in the Command Palette, the bug icon in the
- * ribbon, or **Open as a view** in the plugin's settings.
- */
-export function openPluginDebugMessagesView(app: App): void {
-  app.commands.executeCommandById(`${PLUGIN_ID}:open-plugin-debug-messages-view`);
 }
