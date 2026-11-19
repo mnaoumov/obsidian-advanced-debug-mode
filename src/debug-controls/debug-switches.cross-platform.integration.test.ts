@@ -69,8 +69,8 @@ describe('Debug switches', () => {
 
   it('should keep a switch changed in the settings tab across a plugin reload', async () => {
     interface ReloadResult {
-      readonly isEnabledAfterReload: boolean | undefined;
-      readonly isEnabledAfterToggle: boolean | undefined;
+      readonly isEnabledAfterReload: boolean | null;
+      readonly isEnabledAfterToggle: boolean | null;
       readonly savedValues: unknown;
     }
 
@@ -120,10 +120,10 @@ describe('Debug switches', () => {
           await app.plugins.enablePlugin(pluginId);
         }
 
-        function getTerminateOnTimeoutValue(): boolean | undefined {
+        function getTerminateOnTimeoutValue(): boolean | null {
           const slot = Reflect.get(window, Symbol.for('@mnaoumov/typescript-lib/state')) as TypescriptLibStateSlot | undefined;
           // The switch keeps the state key it had before the registry existed.
-          return (slot?.values['isTerminationOnTimeoutEnabled'] as undefined | ValueWrapperLike<boolean>)?.value;
+          return (slot?.values['isTerminationOnTimeoutEnabled'] as undefined | ValueWrapperLike<boolean>)?.value ?? null;
         }
 
         async function sleep(milliseconds: number): Promise<void> {

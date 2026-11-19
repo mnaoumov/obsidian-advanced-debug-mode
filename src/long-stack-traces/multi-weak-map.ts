@@ -4,8 +4,8 @@ class Node<Value> {
 
   private readonly weakMap = new WeakMap<object, Node<Value>>();
 
-  public getChildNode(key: unknown): Node<Value> | undefined {
-    return isWeakMapKey(key) ? this.weakMap.get(key) : this.map.get(key);
+  public getChildNode(key: unknown): Node<Value> | null {
+    return (isWeakMapKey(key) ? this.weakMap.get(key) : this.map.get(key)) ?? null;
   }
 
   public getOrCreateChildNode(key: unknown): Node<Value> {
@@ -30,18 +30,18 @@ class Node<Value> {
 export class MultiWeakMap<Keys extends unknown[], Value> {
   private readonly rootNode = new Node<Value>();
 
-  public get(keys: Keys): undefined | Value {
-    let node: Node<Value> | undefined = this.rootNode;
+  public get(keys: Keys): null | Value {
+    let node: Node<Value> | null = this.rootNode;
 
     for (const key of keys) {
       node = node.getChildNode(key);
 
       if (!node) {
-        return undefined;
+        return null;
       }
     }
 
-    return node.value;
+    return node.value ?? null;
   }
 
   public set(keys: Keys, value: Value): void {

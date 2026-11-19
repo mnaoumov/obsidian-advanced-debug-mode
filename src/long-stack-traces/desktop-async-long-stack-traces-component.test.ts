@@ -33,7 +33,7 @@ interface AsyncComponentPrivateMembers {
 
 interface AsyncStackFrameEntry {
   readonly currentError: Error;
-  readonly parentPromise: Promise<unknown> | undefined;
+  readonly parentPromise: null | Promise<unknown>;
   readonly parentStackFrame: ParentStackFrame | undefined;
 }
 
@@ -132,12 +132,12 @@ describe('AsyncLongStackTracesComponent', () => {
     expect(ComponentEx).toBeTruthy();
   });
 
-  it('should return undefined for getExecutingPromise when disabled', () => {
+  it('should return null for getExecutingPromise when disabled', () => {
     const { ComponentEx } = createComponents({
       shouldIncludeAsyncLongStackTraces: false
     });
 
-    expect(ComponentEx.getExecutingPromise()).toBeUndefined();
+    expect(ComponentEx.getExecutingPromise()).toBeNull();
   });
 
   it('should not create promise hooks when disabled', () => {
@@ -186,7 +186,7 @@ describe('AsyncLongStackTracesComponent', () => {
 
     const lines = ['    at test (test.js:1:0)'];
 
-    ComponentEx.adjustStackLines(lines, undefined);
+    ComponentEx.adjustStackLines(lines, null);
 
     expect(lines).toHaveLength(1);
   });
@@ -239,11 +239,11 @@ describe('AsyncLongStackTracesComponent', () => {
     const callbacks = ensureNonNullable(fakePromiseHooks.callbacks);
     const promise = createDistinctPromise();
 
-    expect(ComponentEx.getExecutingPromise()).toBeUndefined();
+    expect(ComponentEx.getExecutingPromise()).toBeNull();
     ensureNonNullable(callbacks.before)(promise);
     expect(ComponentEx.getExecutingPromise()).toBe(promise);
     ensureNonNullable(callbacks.after)(promise);
-    expect(ComponentEx.getExecutingPromise()).toBeUndefined();
+    expect(ComponentEx.getExecutingPromise()).toBeNull();
 
     ComponentEx.unload();
   });
@@ -266,9 +266,12 @@ describe('AsyncLongStackTracesComponent', () => {
     componentAny.promiseHookInit(withParent, parent);
     componentAny.promiseHookInit(withoutParent, undefined);
     componentAny.promiseHookAfter(executing);
+    const withNothingExecuting = createDistinctPromise();
+    componentAny.promiseHookInit(withNothingExecuting, undefined);
 
     expect(componentAny.promiseStackFrameMap.get(withParent)?.parentPromise).toBe(parent);
     expect(componentAny.promiseStackFrameMap.get(withoutParent)?.parentPromise).toBe(executing);
+    expect(componentAny.promiseStackFrameMap.get(withNothingExecuting)?.parentPromise).toBeNull();
     expect(componentAny.executingPromises).toHaveLength(0);
 
     longStackTracesComponent.unload();
@@ -332,7 +335,7 @@ describe('AsyncLongStackTracesComponent', () => {
     };
     componentAny.promiseStackFrameMap.set(promise, {
       currentError,
-      parentPromise: undefined,
+      parentPromise: null,
       parentStackFrame
     });
 
@@ -344,7 +347,7 @@ describe('AsyncLongStackTracesComponent', () => {
 
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- expect.any(Array) is an asymmetric matcher typed as `any`.
     expect(addStackFrameSpy).toHaveBeenCalledWith({ newLines: expect.any(Array), previousLines: lines, title: 'async' });
-    expect(adjustStackLinesSpy).toHaveBeenCalledWith({ executingPromise: undefined, lines, parentStackFrame });
+    expect(adjustStackLinesSpy).toHaveBeenCalledWith({ executingPromise: null, lines, parentStackFrame });
 
     longStackTracesComponent.unload();
   });

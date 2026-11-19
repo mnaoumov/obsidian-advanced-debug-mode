@@ -40,7 +40,7 @@ interface LongStackTracesDesktopComponentAddStackFrameParams {
 }
 
 interface LongStackTracesDesktopComponentAdjustStackLinesParams {
-  readonly executingPromise: Promise<unknown> | undefined;
+  readonly executingPromise: null | Promise<unknown>;
   readonly lines: string[];
   readonly parentStackFrame: StackFrame | undefined;
 }
@@ -280,8 +280,8 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
     return errorClassNames;
   }
 
-  private getExecutingPromise(): Promise<unknown> | undefined {
-    return this.asyncLongStackTracesComponent?.getExecutingPromise();
+  private getExecutingPromise(): null | Promise<unknown> {
+    return this.asyncLongStackTracesComponent?.getExecutingPromise() ?? null;
   }
 
   private getStackTraceLimit(): number {

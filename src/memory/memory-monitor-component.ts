@@ -51,13 +51,13 @@ export class MemoryMonitorComponent extends ComponentEx {
       const desktopModule = await import('./desktop-memory-monitor-component.ts');
       // The Node.js built-ins are loaded here, behind the desktop guard, and handed down, so that no module reaches them through a static import.
       // They take `require()`, not `import()`: esbuild leaves a dynamic `import()` of an external module native, and the renderer cannot resolve a `node:` URL.
-      /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
+      /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
       const fs = require('node:fs') as typeof import('node:fs');
       const os = require('node:os') as typeof import('node:os');
       const path = require('node:path') as typeof import('node:path');
       const nodeProcess = require('node:process') as NodeJS.Process;
       const v8 = require('node:v8') as typeof import('node:v8');
-      /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports -- Back on after the desktop-guarded loads. */
+      /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Back on after the desktop-guarded loads. */
       const desktopComponent = new desktopModule.DesktopMemoryMonitorComponent({
         addStatusBarItem: this.addStatusBarItem,
         app: this.app,

@@ -30,15 +30,16 @@ export class LongStackTracesComponent extends ComponentEx {
       const desktopModule = await import('./desktop-long-stack-traces-component.ts');
       // The Node.js built-ins are loaded here, behind the desktop guard, and handed down, so that no module reaches them through a static import.
       // They take `require()`, not `import()`: esbuild leaves a dynamic `import()` of an external module native, and the renderer cannot resolve a `node:` URL.
-      /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
+      /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
       const nodeProcess = require('node:process') as NodeJS.Process;
       const v8 = require('node:v8') as typeof import('node:v8');
-      /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports -- Back on after the two desktop-guarded loads. */
+      /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Back on after the two desktop-guarded loads. */
       const longStackTracesComponentDesktop = new desktopModule.LongStackTracesDesktopComponent({
         app: this.app,
         nodeProcess,
         pluginId: this.pluginId,
         pluginSettingsComponent: this.pluginSettingsComponent,
+        // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Obsidian's Electron runs a Node.js far past 17.1.0, where v8.promiseHooks is stable; the lint floor is not the runtime.
         promiseHooks: v8.promiseHooks
       });
       this.addChild(longStackTracesComponentDesktop);
