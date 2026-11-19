@@ -29,7 +29,7 @@ export class DevToolsComponent extends ComponentEx {
   }
 
   private initEruda(): HTMLDivElement {
-    const erudaDiv = document.body.createDiv();
+    const erudaDiv = activeDocument.body.createDiv();
     eruda.init({
       container: erudaDiv
     });

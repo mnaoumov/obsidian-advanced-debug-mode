@@ -127,7 +127,7 @@ export class PluginDebugMessagesView extends ItemView {
           appendCodeBlock(rowEl, manifest.name);
           rowEl.createSpan({ cls: 'advanced-debug-mode-plugin-debug-messages-id', text: manifest.id });
           if (!isPluginEnabled) {
-            rowEl.createSpan({ cls: 'advanced-debug-mode-plugin-debug-messages-badge', text: 'disabled' });
+            rowEl.createSpan({ cls: 'advanced-debug-mode-plugin-debug-messages-badge', text: 'Disabled' });
           }
         },
         isChecked: this.pluginDebugMessages.isEnabled(manifest.id),

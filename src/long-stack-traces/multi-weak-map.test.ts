@@ -19,7 +19,7 @@ describe('MultiWeakMap', () => {
   it('should return undefined for missing keys', () => {
     const map = new MultiWeakMap<[object], string>();
     const key = {};
-    expect(map.get([key])).toBeUndefined();
+    expect(map.get([key])).toBeNull();
   });
 
   it('should return undefined when partial key path exists', () => {
@@ -28,7 +28,7 @@ describe('MultiWeakMap', () => {
     const key2 = {};
     const key3 = {};
     map.set([key1, key2], 'value');
-    expect(map.get([key1, key3])).toBeUndefined();
+    expect(map.get([key1, key3])).toBeNull();
   });
 
   it('should overwrite existing values', () => {
@@ -55,7 +55,7 @@ describe('MultiWeakMap', () => {
 
   it('should return undefined for primitive key not found', () => {
     const map = new MultiWeakMap<[string], string>();
-    expect(map.get(['missing'])).toBeUndefined();
+    expect(map.get(['missing'])).toBeNull();
   });
 
   it('should handle function keys as weak map keys', () => {

@@ -4,7 +4,7 @@ import { defineEslintConfigs } from '@mnaoumov/obsidian-dev-toolkit/linters/esli
 import { defineConfig } from 'eslint/config';
 
 export const configs: Linter.Config[] = defineEslintConfigs({
-  customConfigs() {
+  customConfigs(context) {
     return defineConfig([
       {
         rules: {
@@ -14,6 +14,14 @@ export const configs: Linter.Config[] = defineEslintConfigs({
               brands: ['Error']
             }
           ]
+        }
+      },
+      // A function that can return "no value" returns `T | null`; the shared config leaves this rule off until its
+      // Consumers migrate.
+      {
+        files: context.allFiles(),
+        rules: {
+          'typescript-dev-toolkit/no-undefined-return-type': 'error'
         }
       },
       {

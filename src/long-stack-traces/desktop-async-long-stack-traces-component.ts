@@ -21,7 +21,7 @@ interface AsyncLongStackTracesComponentConstructorParams {
 
 interface AsyncStackFrame {
   readonly currentError: Error;
-  readonly parentPromise: Promise<unknown> | undefined;
+  readonly parentPromise: null | Promise<unknown>;
   readonly parentStackFrame: StackFrame | undefined;
 }
 
@@ -47,7 +47,7 @@ export class AsyncLongStackTracesComponent extends ComponentEx {
     this.promiseHooks = params.promiseHooks;
   }
 
-  public adjustStackLines(lines: string[], executingPromise: Promise<unknown> | undefined): void {
+  public adjustStackLines(lines: string[], executingPromise: null | Promise<unknown>): void {
     if (!this.isEnabled() || !executingPromise) {
       return;
     }
@@ -61,15 +61,15 @@ export class AsyncLongStackTracesComponent extends ComponentEx {
     this.longStackTracesComponent.addStackFrame({ newLines: currentErrorLines, previousLines: lines, title: 'async' });
 
     if (asyncStackFrame.parentStackFrame) {
-      this.longStackTracesComponent.adjustStackLines({ executingPromise: undefined, lines, parentStackFrame: asyncStackFrame.parentStackFrame });
+      this.longStackTracesComponent.adjustStackLines({ executingPromise: null, lines, parentStackFrame: asyncStackFrame.parentStackFrame });
       return;
     }
 
     this.longStackTracesComponent.adjustStackLines({ executingPromise: asyncStackFrame.parentPromise, lines, parentStackFrame: undefined });
   }
 
-  public getExecutingPromise(): Promise<unknown> | undefined {
-    return this.isEnabled() ? this.executingPromises.at(-1) : undefined;
+  public getExecutingPromise(): null | Promise<unknown> {
+    return this.isEnabled() ? this.executingPromises.at(-1) ?? null : null;
   }
 
   public override onload(): void {
@@ -114,7 +114,7 @@ export class AsyncLongStackTracesComponent extends ComponentEx {
 
     this.promiseStackFrameMap.set(promise, {
       currentError: new this.longStackTracesComponent.OriginalError(),
-      parentPromise: parent ?? this.executingPromises.at(-1),
+      parentPromise: parent ?? this.executingPromises.at(-1) ?? null,
       parentStackFrame: this.longStackTracesComponent.parentStackFrame
     });
   }

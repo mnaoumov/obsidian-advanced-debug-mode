@@ -124,7 +124,7 @@ describe('PluginDebugMessagesView', () => {
     // A disabled plugin is still listed, marked as such.
     const gammaRow = getRows(view).find((rowEl) => rowEl.textContent.includes('Gamma'));
     expect(gammaRow?.hasClass('advanced-debug-mode-plugin-debug-messages-disabled-plugin')).toBe(true);
-    expect(gammaRow?.textContent).toContain('disabled');
+    expect(gammaRow?.textContent).toContain('Disabled');
   });
 
   it('should write the namespaces at once when a box is ticked or cleared', async () => {
