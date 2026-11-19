@@ -33,7 +33,7 @@ interface AsyncComponentPrivateMembers {
 
 interface AsyncStackFrameEntry {
   readonly currentError: Error;
-  readonly parentPromise: Promise<unknown> | undefined;
+  readonly parentPromise: null | Promise<unknown>;
   readonly parentStackFrame: ParentStackFrame | undefined;
 }
 
@@ -266,9 +266,12 @@ describe('AsyncLongStackTracesComponent', () => {
     componentAny.promiseHookInit(withParent, parent);
     componentAny.promiseHookInit(withoutParent, undefined);
     componentAny.promiseHookAfter(executing);
+    const withNothingExecuting = createDistinctPromise();
+    componentAny.promiseHookInit(withNothingExecuting, undefined);
 
     expect(componentAny.promiseStackFrameMap.get(withParent)?.parentPromise).toBe(parent);
     expect(componentAny.promiseStackFrameMap.get(withoutParent)?.parentPromise).toBe(executing);
+    expect(componentAny.promiseStackFrameMap.get(withNothingExecuting)?.parentPromise).toBeNull();
     expect(componentAny.executingPromises).toHaveLength(0);
 
     longStackTracesComponent.unload();
@@ -332,7 +335,7 @@ describe('AsyncLongStackTracesComponent', () => {
     };
     componentAny.promiseStackFrameMap.set(promise, {
       currentError,
-      parentPromise: undefined,
+      parentPromise: null,
       parentStackFrame
     });
 
