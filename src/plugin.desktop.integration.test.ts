@@ -215,6 +215,7 @@ describe('Desktop Integration', () => {
 
     interface CdpTarget {
       readonly type: string;
+      readonly url: string;
       readonly webSocketDebuggerUrl: string;
     }
 
@@ -245,7 +246,9 @@ describe('Desktop Integration', () => {
 
     async function sendCdpCommand(port: number, method: string, params: Record<string, unknown>): Promise<CdpResponse> {
       const targets = await readJson<CdpTarget[]>(`http://127.0.0.1:${String(port)}/json`);
-      const page = targets.find((target) => target.type === 'page');
+      // A DevTools frontend, which the native DevTools test opens and which can outlive its close in this list, is a
+      // `page` target too.
+      const page = targets.find((target) => target.type === 'page' && !target.url.startsWith('devtools://'));
       if (!page) {
         throw new Error('No page target to evaluate in');
       }

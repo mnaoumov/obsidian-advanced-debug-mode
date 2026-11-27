@@ -22,6 +22,17 @@ Open **Settings -> Community plugins -> `Advanced Debug Mode`** to configure the
 - `failedQueuedOperationLogLevel`
   - `Off` (the default), `Debug`, `Warning` or `Error`: the console method that logs an error thrown by a queued file-system adapter operation, with the operation and the error. The error still reaches the code that queued it, which usually handles it, so it is not logged by default. `Debug` logs under the `advanced-debug-mode:failed-queued-operations` debug namespace, so it shows only with this plugin's debug messages on and the console at the Verbose level.
 
+## DevTools
+
+See [05 More debug tools](<./05 More debug tools.md>). Desktop only.
+
+- `shouldOpenDevToolsOnLoad`
+  - open Obsidian's DevTools when the plugin loads, and in each pop-out window as it opens (off by default).
+- `devToolsPanel`
+  - the panel those opens land on: `Default` (the panel used last, the default), `Elements`, `Console`, `Sources`, `Network`, `Performance`, `Memory` or `Application`.
+- `shouldCloseDevToolsOnUnload`
+  - close DevTools in every window when the plugin unloads (off by default).
+
 ## Debug switches
 
 - `debugSwitches`

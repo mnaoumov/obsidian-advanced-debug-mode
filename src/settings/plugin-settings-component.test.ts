@@ -10,6 +10,7 @@ import {
   vi
 } from 'vitest';
 
+import { DevToolsPanel } from '../dev-tools/native-dev-tools.ts';
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
 import { PluginSettings } from './plugin-settings.ts';
 
@@ -169,6 +170,20 @@ describe('PluginSettingsComponent', () => {
     }
     expect(await component.setProperty('pluginLoadDelaysInMilliseconds', { 'plugin-a': -1 })).toBe(DELAY_MESSAGE);
     expect(await component.setProperty('pluginLoadDelaysInMilliseconds', { 'plugin-a': WHOLE_DELAY })).toBe('');
+  });
+
+  it('should accept only a known DevTools panel', async () => {
+    const component = new PluginSettingsComponent({
+      dataHandler: {
+        loadData: vi.fn().mockResolvedValue(null),
+        saveData: vi.fn().mockResolvedValue(undefined)
+      },
+      pluginEventSource: createListeningPluginEventSource()
+    });
+    await component.loadWithPromises();
+    expect(component.settings.devToolsPanel).toBe(DevToolsPanel.Default);
+    expect(await component.setProperty('devToolsPanel', castTo<DevToolsPanel>('Lighthouse'))).toBe('Unknown DevTools panel');
+    expect(await component.setProperty('devToolsPanel', DevToolsPanel.Memory)).toBe('');
   });
 
   it('should validate the memory monitor numbers', async () => {

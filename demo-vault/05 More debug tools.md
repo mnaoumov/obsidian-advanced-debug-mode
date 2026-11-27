@@ -1,6 +1,6 @@
 # More debug tools
 
-A few smaller features round out the plugin. None has its own setting - they are surfaced through a command and the settings tab.
+A few smaller features round out the plugin. They are surfaced through commands and the settings tab.
 
 ## DevTools on mobile
 
@@ -20,6 +20,33 @@ require('/demoSetup.ts').toggleDevToolsButton(app);
 Manual equivalent: run **`Advanced Debug Mode`: Toggle DevTools button** from the command palette. Press it twice to put things back.
 
 ![The DevTools button floating over the mobile app](<./_assets/images/devtools.jpg>)
+
+## DevTools on load and on a chosen panel
+
+On desktop, `Ctrl` + `Shift` + `I` opens Obsidian's DevTools, but only once the app is up, and always on the panel used last. A problem in the first seconds of a startup is easy to miss that way. Three desktop-only settings in the **DevTools** group, and one command per panel, close that gap:
+
+- **Desktop: Open DevTools on load** opens DevTools as soon as `Advanced Debug Mode` loads, and in each pop-out window as it opens.
+- **Desktop: DevTools panel** picks the panel it opens on: `Last used`, or Elements, Console, Sources, Network, Performance, Memory or Application.
+- **Desktop: Close DevTools on unload** closes DevTools in every window when the plugin is disabled.
+- **`Advanced Debug Mode`: Open DevTools on Console** (and on Elements, Sources, Network, Performance, Memory and Application) opens DevTools in the active window, or switches the panel if they are open already. Bind the ones you use to hotkeys.
+
+Load the plugin early in the list of community plugins (or turn on **Measure plugin load times**, which keeps it first) so DevTools opens before the other plugins load.
+
+```code-button
+---
+caption: Open DevTools on the Console panel
+---
+require('/demoSetup.ts').openDevToolsOnConsole(app);
+```
+
+```code-button
+---
+caption: Close DevTools again
+---
+require('/demoSetup.ts').closeDevTools();
+```
+
+Manual equivalent: run **`Advanced Debug Mode`: Open DevTools on Console** from the command palette, and press `Ctrl` + `Shift` + `I` to close DevTools again.
 
 ## Console messages keep their real source
 
