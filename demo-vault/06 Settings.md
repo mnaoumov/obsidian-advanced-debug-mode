@@ -67,7 +67,14 @@ See [08 Memory troubleshooting](<./08 Memory troubleshooting.md>). Desktop only,
 - `shouldWriteHeapSnapshotOnCritical`
   - whether the critical threshold writes a heap snapshot, once per session (off by default).
 - `memoryDiagnosticsFolder`
-  - the absolute folder for the trail and the snapshots. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
+  - the absolute folder for the trail, the snapshots and the startup history of the plugin load times. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
+
+## Plugin load times
+
+See [09 Plugin load times](<./09 Plugin load times.md>).
+
+- `shouldMeasurePluginLoadTimes`
+  - the switch (off by default): times each plugin's load, reports the startup, and on desktop appends each startup to `startup-history.jsonl`. While it is on, this plugin keeps itself first in the load order.
 
 Change any of these and reproduce the matching scenario to watch the behavior update.
 

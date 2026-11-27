@@ -306,6 +306,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       }),
       this.getMemoryTroubleshootingGroup(),
       this.getPluginLoadDelaysGroup(),
+      this.getPluginLoadTimesGroup(),
       this.getPluginDebugMessagesGroup(),
       this.getDebugSwitchesGroup()
     ];
@@ -441,7 +442,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }),
         this.settingEx({
           desc: createFragment((f) => {
-            f.appendText('The folder for the trail and the heap snapshots, as an absolute path ');
+            f.appendText('The folder for the trail, the heap snapshots and the startup history of the plugin load times, as an absolute path ');
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');
             f.createEl('br');
@@ -651,6 +652,31 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           render: (setting) => {
             setting.addNumber((numberComponent) => {
               this.bind({ propertyName: 'layoutLoadDelayInMilliseconds', valueComponent: numberComponent });
+            });
+          }
+        })
+      ]
+    });
+  }
+
+  private getPluginLoadTimesGroup(): SettingDefinitionGroup {
+    return this.settingGroupEx({
+      heading: 'Plugin load times',
+      items: [
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Time how long each other plugin takes to load. At startup, a notice names the slowest ones, and on desktop each startup is appended to ');
+            appendCodeBlock(f, 'startup-history.jsonl');
+            f.appendText(' in the diagnostics folder, so startups can be compared.');
+            f.createEl('br');
+            f.appendText('The plugin load delays are not counted. This plugin keeps itself first in the load order while this is on.');
+            f.createEl('br');
+            f.appendText('⚠️ Measuring the startup needs a reload of the app.');
+          }),
+          name: 'Measure plugin load times',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldMeasurePluginLoadTimes', valueComponent: toggle });
             });
           }
         })

@@ -19,6 +19,7 @@ import {
   vi
 } from 'vitest';
 
+import { PluginLoadTimes } from '../plugin-load-times/plugin-load-times.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import {
   PluginLoadDelayMode,
@@ -34,6 +35,7 @@ interface Context {
   readonly component: PluginLoadDelaysComponent;
   readonly loadedPlugin: Plugin;
   readonly originalLoadPlugin: Mock<(id: string) => Promise<Plugin>>;
+  readonly pluginLoadTimes: PluginLoadTimes;
   readonly pluginSettingsComponent: PluginSettingsComponent;
   readonly showNotice: Mock<PluginNoticeComponent['showNotice']>;
 }
@@ -42,7 +44,10 @@ interface CreateContextOptions {
   readonly enabledPluginIds?: string[];
   readonly isLayoutReady?: boolean;
   readonly loadedPluginIds?: string[];
+  // Moves the fake clock by this much inside each load, so a measured load time is exact.
+  readonly loadTimeInMilliseconds?: number;
   readonly settings?: Record<string, unknown>;
+  readonly shouldUseDefaultClock?: boolean;
 }
 
 interface TestApp {
@@ -76,6 +81,9 @@ interface TestWorkspace {
 async function createContext(options: CreateContextOptions = {}): Promise<Context> {
   const loadedPlugin = castTo<Plugin>({ id: 'loaded' });
   const originalLoadPlugin = vi.fn(async (_id: string) => {
+    if (options.loadTimeInMilliseconds !== undefined) {
+      vi.advanceTimersByTime(options.loadTimeInMilliseconds);
+    }
     await noopAsync();
     return loadedPlugin;
   });
@@ -108,16 +116,19 @@ async function createContext(options: CreateContextOptions = {}): Promise<Contex
   await pluginSettingsComponent.loadWithPromises();
 
   const showNotice = vi.fn<PluginNoticeComponent['showNotice']>();
+  const pluginLoadTimes = new PluginLoadTimes();
   const component = new PluginLoadDelaysComponent({
     app: castTo<App>(app),
+    ...(!options.shouldUseDefaultClock && { now: (): number => Date.now() }),
     pluginId: OWN_ID,
+    pluginLoadTimes,
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice }),
     pluginSettingsComponent,
     random: (): number => 0
   });
   component.load();
 
-  return { app, component, loadedPlugin, originalLoadPlugin, pluginSettingsComponent, showNotice };
+  return { app, component, loadedPlugin, originalLoadPlugin, pluginLoadTimes, pluginSettingsComponent, showNotice };
 }
 
 function createManifest(id: string, name: string): PluginManifest {
@@ -161,7 +172,7 @@ describe('PluginLoadDelaysComponent', () => {
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a', 'plugin-b']);
     expect(app.plugins.saveConfig).toHaveBeenCalledOnce();
     expect(getNoticeText(showNotice)).toBe(
-      'These plugins loaded before Advanced Debug Mode, so their loading was not delayed: Alpha, plugin-b. The load order is fixed now; reload Obsidian to delay them too.Reload'
+      'These plugins loaded before Advanced Debug Mode, so their loading was not delayed: Alpha, plugin-b. The load order is fixed now; reload Obsidian to have them delayed too.Reload'
     );
 
     const fragment = castTo<DocumentFragment>(showNotice.mock.calls[0]?.[0]);
@@ -294,6 +305,104 @@ describe('PluginLoadDelaysComponent', () => {
     });
     await waitForAllAsyncOperations();
     expect(showNotice).toHaveBeenCalledOnce();
+  });
+
+  it('should time only the load itself, not the delay before or after it', async () => {
+    const LOAD_MS = 40;
+    vi.useFakeTimers();
+    for (const pluginLoadDelayPosition of [PluginLoadDelayPosition.BeforeOnload, PluginLoadDelayPosition.AfterOnload]) {
+      const { app, pluginLoadTimes } = await createContext({
+        loadTimeInMilliseconds: LOAD_MS,
+        settings: onSettings({ pluginLoadDelayPosition, shouldMeasurePluginLoadTimes: true })
+      });
+
+      const promise = app.plugins.loadPlugin('plugin-a');
+      await vi.advanceTimersByTimeAsync(DELAY_MS);
+      await promise;
+
+      expect(pluginLoadTimes.getStartupLoadTimes()).toEqual([
+        expect.objectContaining({ isStartup: true, loadTimeInMilliseconds: LOAD_MS, pluginId: 'plugin-a' })
+      ]);
+      expect(pluginLoadTimes.getAppliedStartupDelayInMilliseconds()).toBe(DELAY_MS);
+    }
+  });
+
+  it('should time loads with no delays, and count those after layout ready apart', async () => {
+    const LOAD_MS = 25;
+    vi.useFakeTimers();
+    const { app, pluginLoadTimes } = await createContext({
+      isLayoutReady: true,
+      loadTimeInMilliseconds: LOAD_MS,
+      settings: { shouldMeasurePluginLoadTimes: true }
+    });
+
+    await app.plugins.loadPlugin('plugin-a');
+    await app.plugins.loadPlugin(OWN_ID);
+
+    expect(pluginLoadTimes.getStartupLoadTimes()).toEqual([]);
+    expect(pluginLoadTimes.getLaterLoadTimes()).toEqual([
+      expect.objectContaining({ isStartup: false, loadTimeInMilliseconds: LOAD_MS, pluginId: 'plugin-a' })
+    ]);
+  });
+
+  it('should record a load that throws', async () => {
+    const { app, originalLoadPlugin, pluginLoadTimes } = await createContext({ settings: { shouldMeasurePluginLoadTimes: true } });
+    originalLoadPlugin.mockRejectedValueOnce(new Error('load failed'));
+
+    await expect(app.plugins.loadPlugin('plugin-a')).rejects.toThrow('load failed');
+    expect(pluginLoadTimes.getStartupLoadTimes().map((loadTime) => loadTime.pluginId)).toEqual(['plugin-a']);
+  });
+
+  it('should measure nothing while off', async () => {
+    const { app, pluginLoadTimes } = await createContext({ settings: onSettings({}) });
+    vi.useFakeTimers();
+    const promise = app.plugins.loadPlugin('plugin-a');
+    await vi.advanceTimersByTimeAsync(DELAY_MS);
+    await promise;
+    expect(pluginLoadTimes.getStartupLoadTimes()).toEqual([]);
+  });
+
+  it('should move itself first and name the plugins it could not measure', async () => {
+    const { app, showNotice } = await createContext({
+      enabledPluginIds: ['plugin-a', OWN_ID],
+      loadedPluginIds: ['plugin-a', OWN_ID],
+      settings: { shouldMeasurePluginLoadTimes: true }
+    });
+
+    expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
+    expect(getNoticeText(showNotice)).toBe(
+      'These plugins loaded before Advanced Debug Mode, so their loading was not measured: Alpha. The load order is fixed now; reload Obsidian to have them measured too.Reload'
+    );
+  });
+
+  it('should move itself first and offer a reload when the measurement is switched on', async () => {
+    const { app, pluginSettingsComponent, showNotice } = await createContext({ enabledPluginIds: ['plugin-a', OWN_ID] });
+
+    await pluginSettingsComponent.editAndSave((settings) => {
+      settings.shouldDelayPluginLoading = true;
+      settings.shouldMeasurePluginLoadTimes = true;
+    });
+    await waitForAllAsyncOperations();
+    expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
+    expect(getNoticeText(showNotice)).toBe(
+      'Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.Plugin load times are measured from now on. Reload Obsidian to measure the startup.Reload'
+    );
+  });
+
+  it('should time a load with performance.now() by default', async () => {
+    const { app, pluginLoadTimes } = await createContext({ settings: { shouldMeasurePluginLoadTimes: true }, shouldUseDefaultClock: true });
+    await app.plugins.loadPlugin('plugin-a');
+    expect(pluginLoadTimes.getStartupLoadTimes()[0]?.loadTimeInMilliseconds).toBeGreaterThanOrEqual(0);
+  });
+
+  it('should offer a reload when only the measurement is switched on', async () => {
+    const { pluginSettingsComponent, showNotice } = await createContext({ enabledPluginIds: ['plugin-a', OWN_ID] });
+
+    await pluginSettingsComponent.editAndSave((settings) => {
+      settings.shouldMeasurePluginLoadTimes = true;
+    });
+    await waitForAllAsyncOperations();
+    expect(getNoticeText(showNotice)).toBe('Plugin load times are measured from now on. Reload Obsidian to measure the startup.Reload');
   });
 
   it('should put the original methods back on unload', async () => {

@@ -42,6 +42,9 @@ import {
 import { PluginDebugMessages } from './plugin-debug-messages/plugin-debug-messages.ts';
 import { TogglePluginDebugMessagesCommandHandler } from './plugin-debug-messages/toggle-plugin-debug-messages-command.ts';
 import { PluginLoadDelaysComponent } from './plugin-load-delays/plugin-load-delays-component.ts';
+import { PluginLoadTimesComponent } from './plugin-load-times/plugin-load-times-component.ts';
+import { PluginLoadTimes } from './plugin-load-times/plugin-load-times.ts';
+import { ShowPluginLoadTimesCommandHandler } from './plugin-load-times/show-plugin-load-times-command.ts';
 import { PluginSettingsComponent } from './settings/plugin-settings-component.ts';
 import { PluginSettingsTab } from './settings/plugin-settings-tab.ts';
 
@@ -59,10 +62,21 @@ export class Plugin extends PluginBase {
 
     // Added before anything else that can take time: Obsidian awaits this `onload` before loading the next plugin, so
     // the patch is in place for every plugin after this one.
+    const pluginLoadTimes = new PluginLoadTimes();
     this.addChild(
       new PluginLoadDelaysComponent({
         app: this.app,
         pluginId: this.manifest.id,
+        pluginLoadTimes,
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        pluginSettingsComponent
+      })
+    );
+    const pluginLoadTimesComponent = this.addChild(
+      new PluginLoadTimesComponent({
+        app: this.app,
+        pluginId: this.manifest.id,
+        pluginLoadTimes,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginSettingsComponent
       })
@@ -140,6 +154,7 @@ export class Plugin extends PluginBase {
       new TakeHeapSnapshotCommandHandler(memoryMonitorComponent),
       new ShowMemoryHistoryCommandHandler(memoryMonitorComponent),
       new ForceGarbageCollectionCommandHandler(memoryMonitorComponent),
+      new ShowPluginLoadTimesCommandHandler(pluginLoadTimesComponent),
       new OpenBugReportCommandHandler({
         app: this.app,
         gitHubRepo: 'mnaoumov/obsidian-advanced-debug-mode',
