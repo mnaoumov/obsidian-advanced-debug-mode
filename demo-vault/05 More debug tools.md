@@ -63,6 +63,19 @@ For anything finer, the **Debug namespaces** box in the same settings tab takes 
 
 For the full explanation of debug namespaces, see the [`@mnaoumov/obsidian-lib` debugging guide](https://mnaoumov.dev/obsidian-lib/guides/debugging/).
 
+## Notices in the console
+
+A notice disappears after a few seconds, often before you have read it, and it never appears in the console beside the messages that explain it. `Advanced Debug Mode` logs every notice - Obsidian's own and every plugin's - through the `advanced-debug-mode:notices` debug namespace, with its text and the local time it was shown, and again whenever its message changes.
+
+- Turn it on with the plugin's own messages: check `Advanced Debug Mode` in the **Plugin debug messages** view, or run **`Advanced Debug Mode`: Toggle debug messages for a plugin...**.
+- Or turn on only the notices, with `advanced-debug-mode:notices` in the **Debug namespaces** box, or in the console:
+
+  ```javascript
+  window.DEBUG.enable('advanced-debug-mode:notices');
+  ```
+
+Each line reads like `[2026-11-27 02:05:09.007] Notice shown: <the notice's text>`, followed by the notice object. The messages are `console.debug` output, so DevTools shows them only with the **Verbose** level on, and the logger stack trace under each one names the code that showed the notice.
+
 ## Abort the running operation
 
 `@mnaoumov/obsidian-lib` gives every plugin built on it one shared abort signal. A plugin that hands that signal to a long-running job - a vault-wide rename, an attachment sweep, a link rewrite across thousands of notes - can be stopped mid-flight. Until now the only way to fire it was a line typed into the DevTools console, which is unavailable on mobile, impossible to bind to a hotkey, and awkward to reach at the one moment you want it: while the operation is running.
