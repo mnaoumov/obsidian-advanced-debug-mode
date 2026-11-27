@@ -13,6 +13,7 @@ import type {
   MemoryMonitorSessionState
 } from './desktop-memory-monitor-component.ts';
 
+import { getDiagnosticsFolder } from '../diagnostics/diagnostics-folder.ts';
 import { MemoryHistoryModal } from './memory-history-modal.ts';
 
 interface MemoryMonitorComponentConstructorParams {
@@ -21,8 +22,6 @@ interface MemoryMonitorComponentConstructorParams {
   readonly pluginNoticeComponent: PluginNoticeComponent;
   readonly pluginSettingsComponent: PluginSettingsComponent;
 }
-
-const DIAGNOSTICS_FOLDER_NAME = 'obsidian-advanced-debug-mode';
 
 export class MemoryMonitorComponent extends ComponentEx {
   private readonly addStatusBarItem: () => HTMLElement;
@@ -61,7 +60,12 @@ export class MemoryMonitorComponent extends ComponentEx {
       const desktopComponent = new desktopModule.DesktopMemoryMonitorComponent({
         addStatusBarItem: this.addStatusBarItem,
         app: this.app,
-        defaultDiagnosticsFolder: path.join(os.tmpdir(), DIAGNOSTICS_FOLDER_NAME, toSafeFolderName(this.app.vault.getName())),
+        defaultDiagnosticsFolder: getDiagnosticsFolder({
+          configuredFolder: '',
+          joinPath: path.join,
+          systemTemporaryFolder: os.tmpdir(),
+          vaultName: this.app.vault.getName()
+        }),
         fs,
         getResidentSetSizeInBytes: (): number => nodeProcess.memoryUsage.rss(),
         now: (): number => Date.now(),
@@ -109,8 +113,4 @@ export class MemoryMonitorComponent extends ComponentEx {
 
     new MemoryHistoryModal({ app: this.app, desktopComponent: this.desktopComponent }).open();
   }
-}
-
-function toSafeFolderName(name: string): string {
-  return name.replaceAll(/[<>:"/\\|?*]/g, '_') || 'vault';
 }

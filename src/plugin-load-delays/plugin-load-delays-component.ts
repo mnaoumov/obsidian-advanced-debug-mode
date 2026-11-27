@@ -9,7 +9,9 @@ import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 
+import type { PluginLoadTimes } from '../plugin-load-times/plugin-load-times.ts';
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
+import type { PluginSettings } from '../settings/plugin-settings.ts';
 
 import { PluginLoadDelayPosition } from '../settings/plugin-settings.ts';
 import {
@@ -25,7 +27,10 @@ interface AppliedDelay {
 
 interface PluginLoadDelaysComponentConstructorParams {
   readonly app: App;
+  // `performance.now()` unless a test passes its own clock.
+  readonly now?: () => number;
   readonly pluginId: string;
+  readonly pluginLoadTimes: PluginLoadTimes;
   readonly pluginNoticeComponent: PluginNoticeComponent;
   readonly pluginSettingsComponent: PluginSettingsComponent;
   readonly random?: () => number;
@@ -38,7 +43,8 @@ interface PluginLoadDelaysComponentLoadPluginParams {
 
 /**
  * Inserts the configured delays into the loading of other plugins, and at startup into the metadata cache's first
- * resolve and the layout load, to show how plugins behave on a slow machine.
+ * resolve and the layout load, to show how plugins behave on a slow machine. The same `loadPlugin` patch times each
+ * plugin's own load for {@link PluginLoadTimes}, without the delay it adds.
  *
  * Obsidian loads the enabled plugins one at a time, in the order of `community-plugins.json`, awaiting each `onload`,
  * and only then loads the vault, the metadata cache and the layout. Every step is called through its instance, so the
@@ -47,7 +53,9 @@ interface PluginLoadDelaysComponentLoadPluginParams {
  */
 export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
   private readonly app: App;
+  private readonly now: () => number;
   private readonly pluginId: string;
+  private readonly pluginLoadTimes: PluginLoadTimes;
   private readonly pluginNoticeComponent: PluginNoticeComponent;
   private readonly pluginSettingsComponent: PluginSettingsComponent;
   private readonly random: () => number;
@@ -56,7 +64,9 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
   public constructor(params: PluginLoadDelaysComponentConstructorParams) {
     super();
     this.app = params.app;
+    this.now = params.now ?? ((): number => performance.now());
     this.pluginId = params.pluginId;
+    this.pluginLoadTimes = params.pluginLoadTimes;
     this.pluginNoticeComponent = params.pluginNoticeComponent;
     this.pluginSettingsComponent = params.pluginSettingsComponent;
     this.random = params.random ?? Math.random;
@@ -65,7 +75,7 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
   public override onload(): void {
     const isStartup = !this.app.workspace.layoutReady;
 
-    if (this.pluginSettingsComponent.settings.shouldDelayPluginLoading) {
+    if (needsToLoadFirst(this.pluginSettingsComponent.settings)) {
       this.ensureLoadsFirst();
       if (isStartup) {
         this.reportPluginsLoadedEarlier();
@@ -101,13 +111,25 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     registerAsyncEvent(
       this,
       this.pluginSettingsComponent.on('saveSettings', (newState, oldState) => {
-        if (!newState.effectiveValues.shouldDelayPluginLoading || oldState.effectiveValues.shouldDelayPluginLoading) {
+        const newValues = newState.effectiveValues;
+        const oldValues = oldState.effectiveValues;
+        const hasTurnedOnDelays = newValues.shouldDelayPluginLoading && !oldValues.shouldDelayPluginLoading;
+        const hasTurnedOnMeasuring = newValues.shouldMeasurePluginLoadTimes && !oldValues.shouldMeasurePluginLoadTimes;
+        if (!hasTurnedOnDelays && !hasTurnedOnMeasuring) {
           return;
         }
 
         this.ensureLoadsFirst();
         this.showNoticeWithReload((f) => {
-          f.appendText('Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.');
+          if (hasTurnedOnDelays) {
+            f.appendText('Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.');
+          }
+          if (hasTurnedOnDelays && hasTurnedOnMeasuring) {
+            f.createEl('br');
+          }
+          if (hasTurnedOnMeasuring) {
+            f.appendText('Plugin load times are measured from now on. Reload Obsidian to measure the startup.');
+          }
         });
       })
     );
@@ -120,7 +142,7 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     }
 
     await delay(settings.pluginLoadDelayMode, delayInMilliseconds);
-    this.startupDelays.push({ delayInMilliseconds, isPlugin: false, name });
+    this.recordStartupDelay({ delayInMilliseconds, isPlugin: false, name });
   }
 
   private ensureLoadsFirst(): void {
@@ -148,22 +170,28 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
   private async loadPlugin(params: PluginLoadDelaysComponentLoadPluginParams): Promise<Plugin> {
     const { fallback, pluginId } = params;
     const { settings } = this.pluginSettingsComponent;
-    // Obsidian's `loadPlugin` returns an already loaded plugin as is, so there is no load to delay.
-    if (!settings.shouldDelayPluginLoading || pluginId === this.pluginId || Object.hasOwn(this.app.plugins.plugins, pluginId)) {
+    // Obsidian's `loadPlugin` returns an already loaded plugin as is, so there is no load to delay or measure.
+    if (pluginId === this.pluginId || Object.hasOwn(this.app.plugins.plugins, pluginId)) {
       return await fallback();
+    }
+
+    // Only Obsidian's own load is timed, so a delay added below never counts as the plugin's time.
+    const load = settings.shouldMeasurePluginLoadTimes ? (): Promise<Plugin> => this.measureLoad(pluginId, fallback) : fallback;
+    if (!settings.shouldDelayPluginLoading) {
+      return await load();
     }
 
     const delayInMilliseconds = getPluginLoadDelayInMilliseconds({ pluginId, random: this.random, settings });
     if (delayInMilliseconds <= 0) {
-      return await fallback();
+      return await load();
     }
 
     let plugin: Plugin;
     if (settings.pluginLoadDelayPosition === PluginLoadDelayPosition.BeforeOnload) {
       await delay(settings.pluginLoadDelayMode, delayInMilliseconds);
-      plugin = await fallback();
+      plugin = await load();
     } else {
-      plugin = await fallback();
+      plugin = await load();
       await delay(settings.pluginLoadDelayMode, delayInMilliseconds);
     }
 
@@ -175,10 +203,30 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
         f.appendText('.');
       }));
     } else {
-      this.startupDelays.push(appliedDelay);
+      this.recordStartupDelay(appliedDelay);
     }
 
     return plugin;
+  }
+
+  private async measureLoad(pluginId: string, fallback: () => Promise<Plugin>): Promise<Plugin> {
+    const isStartup = !this.app.workspace.layoutReady;
+    const start = this.now();
+    try {
+      return await fallback();
+    } finally {
+      this.pluginLoadTimes.record({
+        isStartup,
+        loadTimeInMilliseconds: this.now() - start,
+        pluginId,
+        timestamp: Date.now()
+      });
+    }
+  }
+
+  private recordStartupDelay(appliedDelay: AppliedDelay): void {
+    this.startupDelays.push(appliedDelay);
+    this.pluginLoadTimes.addAppliedStartupDelay(appliedDelay.delayInMilliseconds);
   }
 
   private reportPluginsLoadedEarlier(): void {
@@ -188,17 +236,22 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
       return;
     }
 
+    const { settings } = this.pluginSettingsComponent;
+    const notDone = [
+      settings.shouldDelayPluginLoading ? 'delayed' : '',
+      settings.shouldMeasurePluginLoadTimes ? 'measured' : ''
+    ].filter(Boolean).join(' or ');
     this.showNoticeWithReload((f) => {
       f.appendText('These plugins loaded before ');
       appendCodeBlock(f, this.getPluginName(this.pluginId));
-      f.appendText(', so their loading was not delayed: ');
+      f.appendText(`, so their loading was not ${notDone}: `);
       for (const [index, pluginId] of pluginIds.entries()) {
         if (index > 0) {
           f.appendText(', ');
         }
         appendCodeBlock(f, this.getPluginName(pluginId));
       }
-      f.appendText('. The load order is fixed now; reload Obsidian to delay them too.');
+      f.appendText(`. The load order is fixed now; reload Obsidian to have them ${notDone} too.`);
     });
   }
 
@@ -245,4 +298,9 @@ function appendAppliedDelays(f: DocumentFragment, appliedDelays: readonly Applie
     }
     f.appendText(` (${String(appliedDelay.delayInMilliseconds)} ms)`);
   }
+}
+
+// Both the delays and the measurement cover only the plugins that load after this one.
+function needsToLoadFirst(settings: PluginSettings): boolean {
+  return settings.shouldDelayPluginLoading || settings.shouldMeasurePluginLoadTimes;
 }

@@ -1,0 +1,183 @@
+/**
+ * The per-plugin load times and the startup report built from them.
+ *
+ * Ported from `Startup Metrics Logger` (MIT), which times each `app.plugins.loadPlugin` call, reports the plugins
+ * slowest first with the time to layout ready, and appends one JSON line per startup to a history file.
+ *
+ * Its license, kept as it requires:
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+export interface PluginLoadTime {
+  // Whether the plugin loaded before the layout was ready, that is, as part of the startup.
+  readonly isStartup: boolean;
+  // Obsidian's own load only: a delay this plugin added before or after it is not part of it.
+  readonly loadTimeInMilliseconds: number;
+  readonly pluginId: string;
+  // `Date.now()` when the load finished.
+  readonly timestamp: number;
+}
+
+export interface StartupReport {
+  // The startup delays this plugin added (plugin load delays, metadata cache and layout delays), which the time to
+  // layout ready includes and the plugin load times do not.
+  readonly appliedDelayInMilliseconds: number;
+  readonly enabledPluginCount: number;
+  readonly obsidianVersion: string;
+  readonly platform: string;
+  // Slowest first.
+  readonly plugins: readonly StartupReportPlugin[];
+  // The plugins that loaded before this one, so their loads could not be measured.
+  readonly pluginsNotMeasured: readonly StartupReportPluginName[];
+  readonly pluginsTotalInMilliseconds: number;
+  // `Date.now()` at layout ready.
+  readonly timestamp: number;
+  // `performance.now()` at layout ready: the time since the window started loading.
+  readonly timeToLayoutReadyInMilliseconds: number;
+}
+
+interface BuildStartupReportParams {
+  readonly appliedDelayInMilliseconds: number;
+  readonly enabledPluginCount: number;
+  readonly getManifest: (pluginId: string) => null | PluginManifestInfo;
+  readonly loadTimes: readonly PluginLoadTime[];
+  readonly obsidianVersion: string;
+  readonly platform: string;
+  readonly pluginIdsNotMeasured: readonly string[];
+  readonly timestamp: number;
+  readonly timeToLayoutReadyInMilliseconds: number;
+}
+
+interface PluginManifestInfo {
+  readonly name: string;
+  readonly version: string;
+}
+
+interface StartupReportPlugin extends StartupReportPluginName {
+  readonly loadTimeInMilliseconds: number;
+  readonly version: string;
+}
+
+interface StartupReportPluginName {
+  readonly id: string;
+  readonly name: string;
+}
+
+const DECIMALS_IN_HISTORY = 1;
+const PERCENT = 100;
+
+/**
+ * Collects the measured plugin loads, shared by the component that measures them and the one that reports them.
+ */
+export class PluginLoadTimes {
+  private appliedStartupDelayInMilliseconds = 0;
+  private readonly loadTimes: PluginLoadTime[] = [];
+
+  public addAppliedStartupDelay(delayInMilliseconds: number): void {
+    this.appliedStartupDelayInMilliseconds += delayInMilliseconds;
+  }
+
+  public getAppliedStartupDelayInMilliseconds(): number {
+    return this.appliedStartupDelayInMilliseconds;
+  }
+
+  public getLaterLoadTimes(): readonly PluginLoadTime[] {
+    return this.loadTimes.filter((loadTime) => !loadTime.isStartup);
+  }
+
+  public getStartupLoadTimes(): readonly PluginLoadTime[] {
+    return this.loadTimes.filter((loadTime) => loadTime.isStartup);
+  }
+
+  public record(loadTime: PluginLoadTime): void {
+    this.loadTimes.push(loadTime);
+  }
+}
+
+export function buildStartupReport(params: BuildStartupReportParams): StartupReport {
+  // A plugin loaded twice during the startup (disabled and enabled again by another plugin) keeps its last load.
+  const latestLoadTimes = new Map<string, PluginLoadTime>();
+  for (const loadTime of params.loadTimes) {
+    latestLoadTimes.set(loadTime.pluginId, loadTime);
+  }
+
+  const plugins = [...latestLoadTimes.values()]
+    .map((loadTime): StartupReportPlugin => {
+      const manifest = params.getManifest(loadTime.pluginId);
+      return {
+        id: loadTime.pluginId,
+        loadTimeInMilliseconds: loadTime.loadTimeInMilliseconds,
+        name: manifest?.name ?? loadTime.pluginId,
+        version: manifest?.version ?? ''
+      };
+    })
+    .sort((a, b) => b.loadTimeInMilliseconds - a.loadTimeInMilliseconds || a.name.localeCompare(b.name));
+
+  return {
+    appliedDelayInMilliseconds: params.appliedDelayInMilliseconds,
+    enabledPluginCount: params.enabledPluginCount,
+    obsidianVersion: params.obsidianVersion,
+    platform: params.platform,
+    plugins,
+    pluginsNotMeasured: params.pluginIdsNotMeasured.map((pluginId) => ({ id: pluginId, name: params.getManifest(pluginId)?.name ?? pluginId })),
+    pluginsTotalInMilliseconds: plugins.reduce((total, plugin) => total + plugin.loadTimeInMilliseconds, 0),
+    timestamp: params.timestamp,
+    timeToLayoutReadyInMilliseconds: params.timeToLayoutReadyInMilliseconds
+  };
+}
+
+export function formatMilliseconds(milliseconds: number): string {
+  return `${String(Math.round(milliseconds))} ms`;
+}
+
+/**
+ * One JSON object per startup, ending in a newline, so a history cut short still parses up to its last whole line.
+ */
+export function formatStartupHistoryLine(report: StartupReport): string {
+  return `${
+    JSON.stringify({
+      appliedDelayInMilliseconds: roundForHistory(report.appliedDelayInMilliseconds),
+      enabledPluginCount: report.enabledPluginCount,
+      obsidianVersion: report.obsidianVersion,
+      platform: report.platform,
+      plugins: report.plugins.map((plugin) => ({
+        id: plugin.id,
+        loadTimeInMilliseconds: roundForHistory(plugin.loadTimeInMilliseconds),
+        version: plugin.version
+      })),
+      pluginsNotMeasured: report.pluginsNotMeasured.map((plugin) => plugin.id),
+      pluginsTotalInMilliseconds: roundForHistory(report.pluginsTotalInMilliseconds),
+      time: new Date(report.timestamp).toISOString(),
+      timeToLayoutReadyInMilliseconds: roundForHistory(report.timeToLayoutReadyInMilliseconds)
+    })
+  }\n`;
+}
+
+export function getShareInPercent(plugin: StartupReportPlugin, report: StartupReport): number {
+  return report.pluginsTotalInMilliseconds > 0 ? plugin.loadTimeInMilliseconds / report.pluginsTotalInMilliseconds * PERCENT : 0;
+}
+
+function roundForHistory(value: number): number {
+  return Number(value.toFixed(DECIMALS_IN_HISTORY));
+}
