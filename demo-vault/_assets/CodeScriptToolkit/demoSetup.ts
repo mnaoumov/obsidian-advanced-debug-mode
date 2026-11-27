@@ -8,13 +8,29 @@ const PLUGIN_ID = 'advanced-debug-mode';
 interface DemoSettingsPatch {
   readonly debugSwitches?: Record<string, boolean>;
   readonly defaultPluginLoadDelayInMilliseconds?: number;
+  readonly devToolsPanel?: string;
+  readonly shouldCloseDevToolsOnUnload?: boolean;
   readonly shouldDelayPluginLoading?: boolean;
   readonly shouldIncludeAsyncLongStackTraces?: boolean;
   readonly shouldIncludeInternalStackFrames?: boolean;
   readonly shouldIncludeLongStackTraces?: boolean;
   readonly shouldIncludeTimedOutTasksDetails?: boolean;
+  readonly shouldOpenDevToolsOnLoad?: boolean;
   readonly shouldTimeoutLongRunningTasks?: boolean;
   readonly stackTraceLimit?: number;
+}
+
+// The part of the `electron` module Obsidian puts on each desktop window that `closeDevTools` uses.
+interface Electron {
+  readonly remote?: ElectronRemote;
+}
+
+interface ElectronRemote {
+  readonly getCurrentWebContents: () => WebContents;
+}
+
+interface WebContents {
+  readonly closeDevTools: () => void;
 }
 
 /**
@@ -39,6 +55,33 @@ export function abortSharedOperation(app: App): void {
 export async function changeSettings(app: App, patch: DemoSettingsPatch): Promise<void> {
   await configureCommunityPlugin({ app, pluginId: PLUGIN_ID, settings: patch });
   new Notice('Applied.');
+}
+
+/**
+ * Closes Obsidian's own DevTools in the active window, if they are open. Desktop only.
+ *
+ * Manual equivalent: `Ctrl` + `Shift` + `I`, or the close button of the DevTools pane.
+ */
+export function closeDevTools(): void {
+  const webContents = (Reflect.get(activeWindow, 'electron') as Electron | undefined)?.remote?.getCurrentWebContents();
+  if (!webContents) {
+    new Notice('Obsidian\'s DevTools are desktop only.');
+    return;
+  }
+
+  webContents.closeDevTools();
+}
+
+/**
+ * Opens Obsidian's own DevTools on the Console panel, in the active window. Desktop only: on mobile the command is not
+ * offered, so this shows a notice instead.
+ *
+ * Manual equivalent: **`Advanced Debug Mode`: Open DevTools on Console** in the Command Palette.
+ */
+export function openDevToolsOnConsole(app: App): void {
+  if (!app.commands.executeCommandById(`${PLUGIN_ID}:open-dev-tools-on-console`)) {
+    new Notice('Obsidian\'s DevTools are desktop only. On mobile, use the DevTools button above.');
+  }
 }
 
 /**

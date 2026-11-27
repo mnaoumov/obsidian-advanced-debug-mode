@@ -62,6 +62,9 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
   - `long-stack-traces/multi-weak-map.ts` — `MultiWeakMap`: multi-key map mixing `Map`/`WeakMap` storage per key type
   - `long-stack-traces/types.ts` — shared generic-function types (`GenericFunctionWithOriginalFn`, etc.)
   - `dev-tools/toggle-dev-tools-button-command.ts` — `GlobalCommandHandler` to toggle the DevTools button
+  - `dev-tools/native-dev-tools.ts` — Obsidian's own (Chromium) DevTools: `DevToolsPanel`, the frontend panel ids, `getWindowWebContents` (reads `win.electron.remote`, which Obsidian puts on every window it creates, so no `require('electron')`), `openDevTools` (waits for `devtools-opened`, then `devToolsWebContents.executeJavaScript('DevToolsAPI.showPanel(<id>)')`) and `closeDevTools`. See below
+  - `dev-tools/native-dev-tools-component.ts` — `NativeDevToolsComponent`: on the desktop app, opens DevTools on load and on each `window-open` when `shouldOpenDevToolsOnLoad` is on, on the `devToolsPanel` panel; closes it in every known window on unload when `shouldCloseDevToolsOnUnload` is on
+  - `dev-tools/open-dev-tools-on-panel-command.ts` — one `Open DevTools on <panel>` `GlobalCommandHandler` per panel, in the active window, not offered off the desktop app
   - `plugin-debug-messages/toggle-plugin-debug-messages-command.ts` — `GlobalCommandHandler` `Toggle debug messages for a plugin...`: a fuzzy picker of installed plugins, each labelled `On` / `Off`, that flips the chosen one; the one-step form of a README's `window.DEBUG.enable('<plugin-id>')`
   - `plugin-debug-messages/open-plugin-debug-messages-view-command.ts` — `GlobalCommandHandler` `Open plugin debug messages`; the ribbon icon and the settings group's "Open as a view" button open the same view
   - `operations/abort-shared-operation-command.ts` — `GlobalCommandHandler` firing the app-wide shared abort; the hotkey-bindable form of the console's `globalThis[Symbol.for('@mnaoumov/typescript-lib/state')].values.sharedAbortController.value.abort()`
@@ -96,6 +99,13 @@ No module in `src/` statically imports a `node:` built-in. `long-stack-traces-co
 - The facade's `import-x/no-nodejs-modules` and `@typescript-eslint/no-require-imports` disables are deliberate. `import-x` cannot see the guard, but the `obsidianmd` rule can, and the `obsidianmd` rule is the one the directory runs. The `obsidianmd` half cannot be waived at all, because the runner sets `eslint-comments/no-restricted-disable` over `obsidianmd/*`.
 - The type comes from a type query (`typeof import('node:v8')`, `NodeJS.Process`), never from an `import type` declaration. The rule reports a type-only `ImportDeclaration` too.
 - Tests may import `node:` modules statically to build the injected values. The directory did not flag the test files' static `node:` imports, so they are evidently outside its scan.
+
+### Native DevTools: `win.electron.remote`, and panels switched through `DevToolsAPI.showPanel`
+
+- **No `require('electron')`.** Obsidian's window setup (1.15.x `app.js`) sets `win.electron = require('electron')` and, when it has no `remote`, `remote = require('@electron/remote')`, for the main window and every pop-out. So the plugin reads `getCurrentWebContents()` off the window and stays clear of the Node.js built-ins rule above. Obsidian's typings do not declare it, hence the local types.
+- **Electron has no option to open DevTools on a panel.** The DevTools frontend's API for its host, `DevToolsAPI.showPanel(<id>)`, does it, run in `webContents.devToolsWebContents`. The ids were probed in the real renderer on 2026-11-27 by reading the selected `role="tab"` through the frontend's shadow roots: `elements`, `console`, `sources`, `network`, `timeline` (Performance), `heap-profiler` (Memory, `heap_profiler` selects it too) and `resources` (Application).
+- **The switch is sent once `devtools-opened` fires**, before the frontend has drawn, and lands. The desktop integration test opens on Memory from closed DevTools, so it fails if that ever stops holding.
+- Built from a behavior spec written from the public README of `Auto DevTools` (GPL-3.0) only, clean-room; its source was never opened.
 
 ### The patched `Error` forwards `prepareStackTrace` to the original class
 

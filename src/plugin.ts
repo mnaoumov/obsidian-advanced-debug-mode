@@ -21,6 +21,9 @@ import { DebugMode } from './debug-controls/debug-mode.ts';
 import { DebugSwitchesComponent } from './debug-controls/debug-switches-component.ts';
 import { EmulateMobileMode } from './debug-controls/emulate-mobile-mode.ts';
 import { DevToolsComponent } from './dev-tools/dev-tools-component.ts';
+import { NativeDevToolsComponent } from './dev-tools/native-dev-tools-component.ts';
+import { DEV_TOOLS_PANELS } from './dev-tools/native-dev-tools.ts';
+import { OpenDevToolsOnPanelCommandHandler } from './dev-tools/open-dev-tools-on-panel-command.ts';
 import { ToggleDevToolsButtonCommandHandler } from './dev-tools/toggle-dev-tools-button-command.ts';
 import { ErrorStackTraceLimitComponent } from './long-stack-traces/error-stack-trace-limit-component.ts';
 import { LongStackTracesComponent } from './long-stack-traces/long-stack-traces-component.ts';
@@ -128,6 +131,13 @@ export class Plugin extends PluginBase {
     );
 
     const devToolsComponent = this.addChild(new DevToolsComponent());
+    const nativeDevToolsComponent = this.addChild(
+      new NativeDevToolsComponent({
+        app: this.app,
+        mainWindow: window,
+        pluginSettingsComponent
+      })
+    );
 
     const memoryMonitorComponent = this.addChild(
       new MemoryMonitorComponent({
@@ -144,6 +154,7 @@ export class Plugin extends PluginBase {
         settingTab: pluginSettingsTab
       }),
       new ToggleDevToolsButtonCommandHandler(devToolsComponent),
+      ...DEV_TOOLS_PANELS.map((panel) => new OpenDevToolsOnPanelCommandHandler(nativeDevToolsComponent, panel)),
       new AbortSharedOperationCommandHandler(this.pluginNoticeComponent),
       new TogglePluginDebugMessagesCommandHandler({
         app: this.app,

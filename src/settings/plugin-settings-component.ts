@@ -5,6 +5,7 @@ import type { GenericObject } from '@mnaoumov/typescript-lib/type-guards';
 
 import { PluginSettingsComponentBase } from '@mnaoumov/obsidian-lib/components/plugin-settings-component';
 
+import { DevToolsPanel } from '../dev-tools/native-dev-tools.ts';
 import {
   isValidPositiveNumber,
   isValidThreshold
@@ -59,6 +60,11 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
         }
       });
     }
+    this.registerValidator('devToolsPanel', (value): MaybeReturn<string> => {
+      if (!Object.values(DevToolsPanel).includes(value)) {
+        return 'Unknown DevTools panel';
+      }
+    });
     this.registerValidator('pluginLoadDelaysInMilliseconds', (value): MaybeReturn<string> => {
       if (!Object.values(value).every(isValidDelay)) {
         return DELAY_VALIDATION_MESSAGE;

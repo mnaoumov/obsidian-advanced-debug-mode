@@ -320,6 +320,17 @@ describe('PluginSettingsTab', () => {
     expect(isRowDisabled(tab, 'Desktop: Emulate mobile mode')).toBe(false);
   });
 
+  it('should enable the DevTools rows off mobile', () => {
+    const { tab } = createPluginSettingsTab();
+    const group = getGroup(tab, 'DevTools');
+
+    expect(Object.fromEntries(group.items.map((item) => ['name' in item ? item.name : '', castTo<DisabledPredicateRow>(item).disabled()]))).toEqual({
+      'Desktop: Close DevTools on unload': false,
+      'Desktop: DevTools panel': false,
+      'Desktop: Open DevTools on load': false
+    });
+  });
+
   it('should re-display when shouldIncludeLongStackTraces toggle changes', async () => {
     const capturedToggles: ToggleComponent[] = [];
     const originalAddToggle = Setting.prototype.addToggle;

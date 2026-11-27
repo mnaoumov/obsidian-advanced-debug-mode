@@ -1,3 +1,5 @@
+import { DevToolsPanel } from '../dev-tools/native-dev-tools.ts';
+
 // The console method that logs an error thrown by a queued file-system adapter operation, if any.
 export enum FailedQueuedOperationLogLevel {
   Debug = 'Debug',
@@ -22,6 +24,8 @@ export class PluginSettings {
   // The `@mnaoumov/typescript-lib` debug switches that are not at their default, keyed by switch id.
   public debugSwitches: Record<string, boolean> = {};
   public defaultPluginLoadDelayInMilliseconds = 0;
+  // The panel `shouldOpenDevToolsOnLoad` opens DevTools on.
+  public devToolsPanel = DevToolsPanel.Default;
   public failedQueuedOperationLogLevel = FailedQueuedOperationLogLevel.Off;
   public layoutLoadDelayInMilliseconds = 0;
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
@@ -41,6 +45,7 @@ export class PluginSettings {
   public pluginLoadDelayPosition = PluginLoadDelayPosition.BeforeOnload;
   // Overrides `defaultPluginLoadDelayInMilliseconds`, keyed by plugin id.
   public pluginLoadDelaysInMilliseconds: Record<string, number> = {};
+  public shouldCloseDevToolsOnUnload = false;
   public shouldDelayPluginLoading = false;
   public shouldIncludeAsyncLongStackTraces = false;
   public shouldIncludeInternalStackFrames = false;
@@ -49,6 +54,7 @@ export class PluginSettings {
   // Off by default: measuring keeps this plugin first in `community-plugins.json`, a change the user opts into.
   public shouldMeasurePluginLoadTimes = false;
   public shouldMonitorMemory = false;
+  public shouldOpenDevToolsOnLoad = false;
   public shouldTimeoutLongRunningTasks = true;
   public shouldWriteHeapSnapshotOnCritical = false;
   public shouldWriteMemoryTrail = true;

@@ -19,6 +19,10 @@ import type { EmulateMobileMode } from '../debug-controls/emulate-mobile-mode.ts
 import type { PluginDebugMessages } from '../plugin-debug-messages/plugin-debug-messages.ts';
 import type { PluginSettings } from './plugin-settings.ts';
 
+import {
+  DEV_TOOLS_PANELS,
+  DevToolsPanel
+} from '../dev-tools/native-dev-tools.ts';
 import { abortSharedOperation } from '../operations/abort-shared-operation.ts';
 import {
   formatPluginLoadDelays,
@@ -304,6 +308,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           });
         }
       }),
+      this.getDevToolsGroup(),
       this.getMemoryTroubleshootingGroup(),
       this.getPluginLoadDelaysGroup(),
       this.getPluginLoadTimesGroup(),
@@ -339,6 +344,67 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           }
         })
       )
+    });
+  }
+
+  private getDevToolsGroup(): SettingDefinitionGroup {
+    return this.settingGroupEx({
+      heading: 'DevTools',
+      items: [
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Open DevTools as soon as this plugin loads, and in each pop-out window as it opens, so a startup problem is in the console without reaching for the hotkey ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Desktop: Open DevTools on load',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldOpenDevToolsOnLoad', valueComponent: toggle });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('The panel DevTools opens on when this plugin opens it on load ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+            f.createEl('br');
+            appendCodeBlock(f, 'Last used');
+            f.appendText(' leaves DevTools on the panel it showed last.');
+            f.createEl('br');
+            f.appendText('Each panel also has an ');
+            appendCodeBlock(f, 'Advanced Debug Mode: Open DevTools on <panel>');
+            f.appendText(' command.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Desktop: DevTools panel',
+          render: (setting) => {
+            setting.addDropdown((dropdown) => {
+              dropdown.addOption(DevToolsPanel.Default, 'Last used');
+              for (const panel of DEV_TOOLS_PANELS) {
+                dropdown.addOption(panel, panel);
+              }
+              this.bind({ propertyName: 'devToolsPanel', valueComponent: dropdown });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Close DevTools in every window when this plugin unloads ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Desktop: Close DevTools on unload',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldCloseDevToolsOnUnload', valueComponent: toggle });
+            });
+          }
+        })
+      ]
     });
   }
 
