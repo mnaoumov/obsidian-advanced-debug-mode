@@ -61,11 +61,14 @@ A copy of the vault ships with every release. You can access it via any of the f
 
 | Plugin | Features | How `Advanced Debug Mode` differs |
 | --- | --- | --- |
+| [`Auto DevTools`](https://github.com/churnish/auto-devtools) | Opens DevTools at launch and in pop-out windows; commands for each DevTools panel; desktop only | Different scope; does not open DevTools by itself; adds mobile DevTools through `eruda`, long stacks, debug namespaces, switches and task timeouts |
 | [`Logcollector`](https://community.obsidian.md/plugins/logcollector) | `Logstravaganza` fork; external log files; UTC/local timestamps; plain text | Complementary console tooling; changes console output; no log file |
 | [`Logstravaganza`](https://community.obsidian.md/plugins/logstravaganza) | Console calls and uncaught exceptions saved to a vault note | Complementary console tooling; changes console output; no log file |
+| [`Notice logger`](https://community.obsidian.md/plugins/notice-logger) | Every notice logged to the console; optional prefix and timestamp | Complementary console tooling; does not log notices |
+| [`Startup Metrics Logger`](https://community.obsidian.md/plugins/startup-metrics-logger) | Per-plugin startup load times; time to layout ready; JSON, Markdown and JSON-lines history | Covers plugin loading from another side: delays plugin loads to expose ordering bugs; does not measure load times |
 | [`vConsole`](https://community.obsidian.md/plugins/vconsole) | In-page console; network, DOM and storage tools; JavaScript prompt | Alternative mobile DevTools through `eruda`; long stacks, debug namespaces, switches and task timeouts |
 
-Last searched for similar plugins on 2026-10-26.
+Last searched for similar plugins on 2026-11-27.
 
 ## Installation
 
