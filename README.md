@@ -87,7 +87,7 @@ To install the latest beta release of this plugin (regardless if it is available
 
 ## Debugging
 
-Every other plugin documents a console command here. This one does not need to: **turning debug messages on and off is what it does**. Run `Advanced Debug Mode: Open plugin debug messages` (or click the bug icon in the ribbon) and tick `Advanced Debug Mode` — or any other installed plugins, as many as you like. For a single plugin, `Advanced Debug Mode: Toggle debug messages for a plugin...` flips the one you pick, and the **Plugin debug messages** group of `Settings -> Community plugins -> Advanced Debug Mode` has a toggle per plugin. None of them touches the console or `localStorage`. See [05 More debug tools](<./demo-vault/05 More debug tools.md>).
+**Turning debug messages on and off is what this plugin does.** Run `Advanced Debug Mode: Open plugin debug messages` (or click the bug icon in the ribbon) and tick `Advanced Debug Mode` — or any other installed plugins, as many as you like. For a single plugin, `Advanced Debug Mode: Toggle debug messages for a plugin...` flips the one you pick, and the **Plugin debug messages** group of `Settings -> Community plugins -> Advanced Debug Mode` has a toggle per plugin. None of them touches the console or `localStorage`. See [05 More debug tools](<./demo-vault/05 More debug tools.md>).
 
 The console form still works, and is the one to use if this plugin is not loaded yet, which is exactly when you would need it:
 
