@@ -34,7 +34,7 @@ On mobile there is no history file; the notice and the command still work.
 
    Manual equivalent: open **Settings -> Community plugins -> `Advanced Debug Mode`** and turn **Measure plugin load times** on.
 
-2. Enable any other plugin in **Settings -> Community plugins**, then run **`Advanced Debug Mode`: Show plugin load times** from the command palette: the plugin is listed under **Loaded since the startup**.
+2. Enable any other plugin in **Settings -> Community plugins**, then run `Advanced Debug Mode: Show plugin load times` from the command palette: the plugin is listed under **Loaded since the startup**.
 
 3. Reload the app to measure the whole startup, and read the notice.
 

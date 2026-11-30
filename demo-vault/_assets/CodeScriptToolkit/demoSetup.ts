@@ -40,7 +40,7 @@ interface WebContents {
  * Safe to press with nothing running: the abort is signalled, no listener hears it, and the controller
  * replaces its signal with a fresh one, so the next operation is not born cancelled.
  *
- * Manual equivalent: **`Advanced Debug Mode`: Abort the running operation** in the Command Palette, or the
+ * Manual equivalent: `Advanced Debug Mode: Abort the running operation` in the Command Palette, or the
  * **Abort** button in the plugin's settings.
  */
 export function abortSharedOperation(app: App): void {
@@ -76,7 +76,7 @@ export function closeDevTools(): void {
  * Opens Obsidian's own DevTools on the Console panel, in the active window. Desktop only: on mobile the command is not
  * offered, so this shows a notice instead.
  *
- * Manual equivalent: **`Advanced Debug Mode`: Open DevTools on Console** in the Command Palette.
+ * Manual equivalent: `Advanced Debug Mode: Open DevTools on Console` in the Command Palette.
  */
 export function openDevToolsOnConsole(app: App): void {
   if (!app.commands.executeCommandById(`${PLUGIN_ID}:open-dev-tools-on-console`)) {
@@ -87,7 +87,7 @@ export function openDevToolsOnConsole(app: App): void {
 /**
  * Opens the Plugin debug messages view: every installed plugin with a checkbox, a filter, and all on / all off.
  *
- * Manual equivalent: **`Advanced Debug Mode`: Open plugin debug messages** in the Command Palette, the bug icon in the
+ * Manual equivalent: `Advanced Debug Mode: Open plugin debug messages` in the Command Palette, the bug icon in the
  * ribbon, or **Open as a view** in the plugin's settings.
  */
 export function openPluginDebugMessagesView(app: App): void {
@@ -124,7 +124,7 @@ export function setDebugMode(app: App, isEnabled: boolean): void {
 /**
  * Shows or hides the floating DevTools button.
  *
- * Manual equivalent: **`Advanced Debug Mode`: Toggle DevTools button** in the Command Palette.
+ * Manual equivalent: `Advanced Debug Mode: Toggle DevTools button` in the Command Palette.
  */
 export function toggleDevToolsButton(app: App): void {
   app.commands.executeCommandById(`${PLUGIN_ID}:toggle-dev-tools-button`);
