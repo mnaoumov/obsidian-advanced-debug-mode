@@ -29,7 +29,7 @@ The trail and the snapshots go to the **Diagnostics folder** setting. Left empty
 
 2. Watch the readout in the status bar, and click it to see the history.
 
-3. Run **`Advanced Debug Mode: Take heap snapshot now`** from the command palette. Obsidian stops responding while the snapshot is written; a notice then names the file.
+3. Run `Advanced Debug Mode: Take heap snapshot now` from the command palette. Obsidian stops responding while the snapshot is written; a notice then names the file.
 
 4. Turn the monitor off again:
 
