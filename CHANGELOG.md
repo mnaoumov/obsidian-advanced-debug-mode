@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 1.17.0
+
+This release has 3 new features and 6 documentation changes. 8 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- open DevTools on load and on a chosen panel
+- measure each plugin's load time and keep a startup history
+- log every notice through a debug namespace
+
+### Documentation
+
+- write command names as one code span, never bold
+- **readme:** drop the stale claim from the Debugging section
+- write command names as one code span
+- refresh the See also section
+- use the community plugin badge line in the README
+- say the Open demo vault command is desktop-only
+
 ## 1.16.0
 
 This release has 2 new features and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
