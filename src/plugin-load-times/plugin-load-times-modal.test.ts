@@ -35,7 +35,7 @@ const REPORT: StartupReport = {
 
 function getRows(modal: PluginLoadTimesModal, tableIndex = 0): (null | string)[][] {
   const table = modal.contentEl.querySelectorAll('table')[tableIndex];
-  return [...table?.querySelectorAll(':scope tbody tr') ?? []].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent));
+  return [...(table?.querySelectorAll(':scope tbody tr') ?? [])].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent));
 }
 
 function openModal(options: OpenModalOptions = {}): PluginLoadTimesModal {

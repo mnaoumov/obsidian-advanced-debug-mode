@@ -37,6 +37,11 @@ interface AsyncStackFrameEntry {
   readonly parentStackFrame: ParentStackFrame | undefined;
 }
 
+interface CreateComponentsOptions {
+  readonly promiseHooks?: PromiseHooks;
+  readonly settings?: Partial<PluginSettings>;
+}
+
 interface CreateComponentsResult {
   readonly ComponentEx: AsyncLongStackTracesComponent;
   readonly longStackTracesComponent: LongStackTracesDesktopComponent;
@@ -57,7 +62,8 @@ interface ParentStackFrame {
 
 const COMMAND_LINE_API_PROPERTY_NAME = '$_';
 
-function createComponents(settingsOverrides?: Partial<PluginSettings>, componentPromiseHooks: PromiseHooks = createFakePromiseHooks().promiseHooks): CreateComponentsResult {
+function createComponents(options: CreateComponentsOptions = {}): CreateComponentsResult {
+  const { promiseHooks: componentPromiseHooks = createFakePromiseHooks().promiseHooks, settings: settingsOverrides } = options;
   const pluginSettingsComponent = new PluginSettingsComponent({
     dataHandler: createDataHandler(),
     pluginEventSource: createPluginEventSource()
@@ -134,7 +140,9 @@ describe('AsyncLongStackTracesComponent', () => {
 
   it('should return null for getExecutingPromise when disabled', () => {
     const { ComponentEx } = createComponents({
-      shouldIncludeAsyncLongStackTraces: false
+      settings: {
+        shouldIncludeAsyncLongStackTraces: false
+      }
     });
 
     expect(ComponentEx.getExecutingPromise()).toBeNull();
@@ -143,8 +151,11 @@ describe('AsyncLongStackTracesComponent', () => {
   it('should not create promise hooks when disabled', () => {
     const createHookSpy = vi.fn();
     const { ComponentEx } = createComponents({
-      shouldIncludeAsyncLongStackTraces: false
-    }, { createHook: createHookSpy });
+      promiseHooks: { createHook: createHookSpy },
+      settings: {
+        shouldIncludeAsyncLongStackTraces: false
+      }
+    });
 
     ComponentEx.load();
     ComponentEx.unload();
@@ -156,8 +167,11 @@ describe('AsyncLongStackTracesComponent', () => {
     const stop = vi.fn();
     const createHookSpy = vi.fn().mockReturnValue(stop);
     const { ComponentEx } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true
-    }, { createHook: createHookSpy });
+      promiseHooks: { createHook: createHookSpy },
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true
+      }
+    });
 
     ComponentEx.load();
     expect(createHookSpy).toHaveBeenCalledOnce();
@@ -169,7 +183,9 @@ describe('AsyncLongStackTracesComponent', () => {
 
   it('should not adjust stack lines when disabled', () => {
     const { ComponentEx } = createComponents({
-      shouldIncludeAsyncLongStackTraces: false
+      settings: {
+        shouldIncludeAsyncLongStackTraces: false
+      }
     });
 
     const lines = ['    at test (test.js:1:0)'];
@@ -181,7 +197,9 @@ describe('AsyncLongStackTracesComponent', () => {
 
   it('should not adjust stack lines when no promise is executing', () => {
     const { ComponentEx } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true
+      }
     });
 
     const lines = ['    at test (test.js:1:0)'];
@@ -193,7 +211,9 @@ describe('AsyncLongStackTracesComponent', () => {
 
   it('should not adjust stack lines when no async stack frame was recorded for the promise', () => {
     const { ComponentEx } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true
+      }
     });
 
     const lines = ['    at test (test.js:1:0)'];
@@ -206,9 +226,12 @@ describe('AsyncLongStackTracesComponent', () => {
   it('should record a stack frame for each promise the registered init hook sees', () => {
     const fakePromiseHooks = createFakePromiseHooks();
     const { ComponentEx, longStackTracesComponent } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true,
-      shouldIncludeLongStackTraces: true
-    }, fakePromiseHooks.promiseHooks);
+      promiseHooks: fakePromiseHooks.promiseHooks,
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true,
+        shouldIncludeLongStackTraces: true
+      }
+    });
 
     longStackTracesComponent.load();
     ComponentEx.load();
@@ -231,8 +254,11 @@ describe('AsyncLongStackTracesComponent', () => {
   it('should report the promise between the registered before and after hooks as the executing promise', () => {
     const fakePromiseHooks = createFakePromiseHooks();
     const { ComponentEx } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true
-    }, fakePromiseHooks.promiseHooks);
+      promiseHooks: fakePromiseHooks.promiseHooks,
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true
+      }
+    });
 
     ComponentEx.load();
 
@@ -250,8 +276,10 @@ describe('AsyncLongStackTracesComponent', () => {
 
   it('should link a promise to its parent, or else to the executing promise', () => {
     const { ComponentEx, longStackTracesComponent } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true,
-      shouldIncludeLongStackTraces: true
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true,
+        shouldIncludeLongStackTraces: true
+      }
     });
 
     longStackTracesComponent.load();
@@ -290,7 +318,7 @@ describe('AsyncLongStackTracesComponent', () => {
   });
 
   it('should record nothing while a console evaluation is running', () => {
-    const { ComponentEx, longStackTracesComponent } = createComponents({ shouldIncludeLongStackTraces: true });
+    const { ComponentEx, longStackTracesComponent } = createComponents({ settings: { shouldIncludeLongStackTraces: true } });
 
     longStackTracesComponent.load();
 
@@ -313,9 +341,11 @@ describe('AsyncLongStackTracesComponent', () => {
 
   it('should adjust stack lines with async stack frame that has parentStackFrame', () => {
     const { ComponentEx, longStackTracesComponent } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true,
-      shouldIncludeInternalStackFrames: true,
-      shouldIncludeLongStackTraces: true
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true,
+        shouldIncludeInternalStackFrames: true,
+        shouldIncludeLongStackTraces: true
+      }
     });
 
     longStackTracesComponent.load();
@@ -354,9 +384,11 @@ describe('AsyncLongStackTracesComponent', () => {
 
   it('should continue with the parent promise when the async stack frame has no parentStackFrame', () => {
     const { ComponentEx, longStackTracesComponent } = createComponents({
-      shouldIncludeAsyncLongStackTraces: true,
-      shouldIncludeInternalStackFrames: true,
-      shouldIncludeLongStackTraces: true
+      settings: {
+        shouldIncludeAsyncLongStackTraces: true,
+        shouldIncludeInternalStackFrames: true,
+        shouldIncludeLongStackTraces: true
+      }
     });
 
     longStackTracesComponent.load();

@@ -85,6 +85,7 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
   - `memory/memory-commands.ts` — `Take heap snapshot now`, `Show memory history` and `Force garbage collection` (offered only with `--js-flags=--expose-gc`)
   - `styles/` — `main.scss` (plugin styles) and `scss.d.ts` (`SCSS` module type declaration)
 - **`scripts/ignore-list-sources.ts`** — plugin-specific native wrapper patterns passed to the toolkit's `ignoreListSources` option by `build.ts` and `dev.ts`; shared debug and monkey-around patterns come from the toolkit.
+- **`scripts/build.ts` turns the toolkit's mobile-load check off** (`shouldCheckMobileLoad: false`) for now, because that check is wrong here. Its sandbox `window` is a plain object with no `EventTarget` methods, and bundled `eruda` calls `window.addEventListener` at load. A phone's `window` has that method, and the plugin starts `eruda` at load on mobile. Turn the check back on once a toolkit release fixes the sandbox.
 - **`main` field** points to `src/main.ts` (Obsidian plugin source entry; built artifact is `dist/build/main.js`, not published to `npm`).
 
 ### Node.js built-ins are loaded only in the facade, behind `Platform.isDesktop`

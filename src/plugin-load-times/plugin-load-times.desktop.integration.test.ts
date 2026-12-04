@@ -66,7 +66,7 @@ module.exports = class extends Plugin { onload() { const end = performance.now()
 
           app.commands.executeCommandById(`${pluginId}:show-plugin-load-times`);
           const modalEl = document.querySelector('.advanced-debug-mode-plugin-load-times');
-          const probeRowEl = [...modalEl?.querySelectorAll('tr') ?? []].find((row) => row.textContent.includes(probeName));
+          const probeRowEl = [...(modalEl?.querySelectorAll('tr') ?? [])].find((row) => row.textContent.includes(probeName));
           const modalText = modalEl?.textContent ?? '';
           // A modal left open would cover the views the next suites click; a click on the dimmed background closes it.
           modalEl?.closest('.modal-container')?.querySelector<HTMLElement>('.modal-bg')?.click();
@@ -78,7 +78,7 @@ module.exports = class extends Plugin { onload() { const end = performance.now()
             firstEnabledPluginId: app.plugins.enabledPlugins.values().next().value,
             isModalClosed,
             modalText,
-            probeRow: [...probeRowEl?.querySelectorAll('td') ?? []].map((cell) => cell.textContent)
+            probeRow: [...(probeRowEl?.querySelectorAll('td') ?? [])].map((cell) => cell.textContent)
           };
         } finally {
           await app.plugins.disablePlugin(probeId);

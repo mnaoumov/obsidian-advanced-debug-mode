@@ -151,6 +151,7 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
       'at new Promise'
     ];
 
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- The patch replaces the main window's Error, so the original is read from that same window.
     this._OriginalError = window.Error;
     this.patchErrorClasses();
 
@@ -294,11 +295,13 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
 
   private patchBaseErrorClass(): void {
     const thisWrapper = ValueWrapper.of(this);
+    // eslint-disable-next-line unicorn/prefer-options-parameter -- Stands in for the native Error constructor, so it keeps Error's positional signature.
     function PatchedError(message?: string, errorOptions?: ErrorOptions): Error {
       // Decided by `new.target`, not by `this instanceof`: an ES5-style subclass runs `Error.call(this, message)`, where
       // `this` IS an error but there is no `new.target` to construct with. The native class returns a fresh error then.
       const newTarget = castTo<GenericConstructor | undefined>(new.target);
       if (newTarget === undefined) {
+        // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Constructs through the patched main-window Error, the class this function replaces.
         return new window.Error(message, errorOptions);
       }
 
@@ -342,11 +345,15 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
     });
 
     const originalStackTraceLimit = this.OriginalError.stackTraceLimit;
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Long stack traces patch the main window's Error, the realm the plugin code runs in.
     window.Error = PatchedErrorProxy as ErrorConstructor;
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Same main-window Error as the line above.
     window.Error.stackTraceLimit = this.pluginSettingsComponent.settings.stackTraceLimit || Infinity;
 
     this.register(() => {
+      // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Restores the main window's Error that load patched.
       window.Error = this.OriginalError;
+      // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Same main-window Error as the line above.
       window.Error.stackTraceLimit = originalStackTraceLimit;
     });
   }
@@ -357,6 +364,7 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
 
     // Explicitly typed: the map holds every patched Error class, whose shapes differ, so seeding it
     // in the constructor must not narrow the value type to the base class alone.
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- The patched base class lives on the main window, where patchBaseErrorClass put it.
     const originalPrototypeToPatchedClassMap = new Map<unknown, unknown>([[this.OriginalError.prototype, window.Error]]);
 
     const windowWithErrorConstructors = window as WindowWithErrorConstructors;

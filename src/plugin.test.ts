@@ -135,7 +135,7 @@ vi.mock('./long-stack-traces/long-stack-traces-component.ts', () => ({
 }));
 
 vi.mock('./plugin-debug-messages/plugin-debug-messages-view.ts', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./plugin-debug-messages/plugin-debug-messages-view.ts')>(),
+  ...(await importOriginal<typeof import('./plugin-debug-messages/plugin-debug-messages-view.ts')>()),
   openPluginDebugMessagesView: vi.fn().mockResolvedValue(undefined)
 }));
 
