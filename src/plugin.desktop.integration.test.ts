@@ -31,35 +31,48 @@ describe('Desktop Integration', () => {
     expect(result.isLoaded).toBe(true);
   });
 
-  it('should leave console methods native until the dev tools button is asked for, and restore them on unload', async () => {
+  it('should leave console methods untouched until the dev tools button is asked for, and restore them on unload', async () => {
     interface ConsoleMethodsResult {
-      readonly isNativeAfterLoad: boolean;
-      readonly isNativeAfterToggle: boolean;
-      readonly isNativeAfterUnload: boolean;
+      readonly isUntouchedAfterLoad: boolean;
+      readonly isUntouchedAfterToggle: boolean;
+      readonly isUntouchedAfterUnload: boolean;
     }
 
     const result = await evalInObsidian({
       async callback({ app }): Promise<ConsoleMethodsResult> {
         const pluginId = 'advanced-debug-mode';
+        const methodNames = ['debug', 'log', 'warn', 'error'];
 
         // Eruda's console wraps every `console.*` method, and DevTools then links each message to this plugin. On desktop
-        // it must not exist until its button is asked for, and unloading the plugin must put the native methods back.
-        function isConsoleNative(): boolean {
-          return ['debug', 'log', 'warn', 'error'].every((methodName) => Function.prototype.toString.call(Reflect.get(console, methodName)).includes('[native code]'));
+        // it must not exist until its button is asked for, and unloading the plugin must take its wrappers off again.
+        // The load check compares with a baseline read while the plugin is disabled, not with `[native code]`, because
+        // the test harness wraps the console methods itself to record them for failure reports.
+        await app.plugins.disablePlugin(pluginId);
+        const baseline = methodNames.map((methodName): unknown => Reflect.get(console, methodName));
+
+        function isConsoleSameAsBaseline(): boolean {
+          return methodNames.every((methodName, index) => Reflect.get(console, methodName) === baseline[index]);
         }
 
-        const isNativeAfterLoad = isConsoleNative();
+        // Eruda's wrapper is a plain function. Its `restoreConsole` puts back `original.bind(console)`, not the original
+        // itself, and a bound function prints as `[native code]` whatever it wraps.
+        function hasNoErudaWrapper(): boolean {
+          return methodNames.every((methodName) => Function.prototype.toString.call(Reflect.get(console, methodName)).includes('[native code]'));
+        }
+
+        await app.plugins.enablePlugin(pluginId);
+        const isUntouchedAfterLoad = isConsoleSameAsBaseline();
         app.commands.executeCommandById(`${pluginId}:toggle-dev-tools-button`);
-        const isNativeAfterToggle = isConsoleNative();
+        const isUntouchedAfterToggle = hasNoErudaWrapper();
         app.commands.executeCommandById(`${pluginId}:toggle-dev-tools-button`);
         await app.plugins.disablePlugin(pluginId);
-        const isNativeAfterUnload = isConsoleNative();
+        const isUntouchedAfterUnload = hasNoErudaWrapper();
         await app.plugins.enablePlugin(pluginId);
-        return { isNativeAfterLoad, isNativeAfterToggle, isNativeAfterUnload };
+        return { isUntouchedAfterLoad, isUntouchedAfterToggle, isUntouchedAfterUnload };
       }
     });
 
-    expect(result).toEqual({ isNativeAfterLoad: true, isNativeAfterToggle: false, isNativeAfterUnload: true });
+    expect(result).toEqual({ isUntouchedAfterLoad: true, isUntouchedAfterToggle: false, isUntouchedAfterUnload: true });
   });
 
   it('should have patched Error class for long stack traces', async () => {
