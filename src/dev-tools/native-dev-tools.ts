@@ -35,17 +35,17 @@ const PANEL_IDS: Readonly<Record<DevToolsPanel, null | string>> = {
   [DevToolsPanel.Sources]: 'sources'
 };
 
+interface DevToolsFrontendWebContents {
+  readonly executeJavaScript: (code: string) => Promise<unknown>;
+}
+
 // The part of Electron's `WebContents` this plugin uses.
-export interface DevToolsWebContents {
+interface DevToolsWebContents {
   readonly closeDevTools: () => void;
   readonly devToolsWebContents: DevToolsFrontendWebContents | null;
   readonly isDevToolsOpened: () => boolean;
   readonly once: (eventName: 'devtools-opened', listener: () => void) => void;
   readonly openDevTools: () => void;
-}
-
-interface DevToolsFrontendWebContents {
-  readonly executeJavaScript: (code: string) => Promise<unknown>;
 }
 
 interface Electron {
@@ -64,10 +64,6 @@ export function closeDevTools(webContents: DevToolsWebContents): void {
   if (webContents.isDevToolsOpened()) {
     webContents.closeDevTools();
   }
-}
-
-export function getDevToolsPanelId(panel: DevToolsPanel): null | string {
-  return PANEL_IDS[panel];
 }
 
 // Obsidian's desktop app puts `electron`, with `@electron/remote` as its `remote`, on every window it creates, the pop-outs too.
@@ -93,4 +89,8 @@ export async function openDevTools(webContents: DevToolsWebContents, panel: DevT
   // `DevToolsAPI` is the frontend's embedder API, the one Chromium's own shell uses to switch panels. The desktop integration
   // test shows it is there once `devtools-opened` fires, and that a switch sent then, before the frontend has drawn, lands.
   await webContents.devToolsWebContents?.executeJavaScript(`DevToolsAPI.showPanel(${JSON.stringify(panelId)})`);
+}
+
+function getDevToolsPanelId(panel: DevToolsPanel): null | string {
+  return PANEL_IDS[panel];
 }

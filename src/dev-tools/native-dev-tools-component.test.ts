@@ -13,7 +13,7 @@ import {
   vi
 } from 'vitest';
 
-import type { DevToolsWebContents } from './native-dev-tools.ts';
+import type { getWindowWebContents } from './native-dev-tools.ts';
 
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { NativeDevToolsComponent } from './native-dev-tools-component.ts';
@@ -80,7 +80,7 @@ function createFakeWindow(): FakeWindow {
   });
   const webContents = {
     closeDevTools,
-    get devToolsWebContents(): DevToolsWebContents['devToolsWebContents'] {
+    get devToolsWebContents(): NonNullable<ReturnType<typeof getWindowWebContents>>['devToolsWebContents'] {
       return isOpened ? { executeJavaScript } : null;
     },
     isDevToolsOpened: (): boolean => isOpened,
