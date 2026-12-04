@@ -82,7 +82,7 @@ describe('Debug switches', () => {
           app.setting.open();
           app.setting.openTabById(pluginId);
           await sleep(500);
-          const rows = [...app.setting.activeTab?.containerEl.querySelectorAll('.setting-item') ?? []];
+          const rows = [...(app.setting.activeTab?.containerEl.querySelectorAll('.setting-item') ?? [])];
           const row = rows.find((el) => el.querySelector('.setting-item-name')?.textContent === 'Terminate operations on timeout');
           const toggleEl = row?.querySelector<HTMLElement>('.checkbox-container');
           if (!toggleEl) {
