@@ -8,16 +8,15 @@ import {
   vi
 } from 'vitest';
 
-import type { DevToolsWebContents } from './native-dev-tools.ts';
-
 import {
   closeDevTools,
   DEV_TOOLS_PANELS,
   DevToolsPanel,
-  getDevToolsPanelId,
   getWindowWebContents,
   openDevTools
 } from './native-dev-tools.ts';
+
+type DevToolsWebContents = Parameters<typeof closeDevTools>[0];
 
 interface FakeWebContents extends DevToolsWebContents {
   readonly closeDevTools: Mock<() => void>;
@@ -48,16 +47,6 @@ function createFakeWebContents(isInitiallyOpened = false): FakeWebContents {
     })
   };
 }
-
-describe('getDevToolsPanelId', () => {
-  it('should map every panel with a command to the frontend id', () => {
-    expect(DEV_TOOLS_PANELS.map((panel) => getDevToolsPanelId(panel))).toEqual(['elements', 'console', 'sources', 'network', 'timeline', 'heap-profiler', 'resources']);
-  });
-
-  it('should have no id for the default panel', () => {
-    expect(getDevToolsPanelId(DevToolsPanel.Default)).toBeNull();
-  });
-});
 
 describe('getWindowWebContents', () => {
   it('should read the web contents from the window\'s electron remote', () => {
@@ -90,6 +79,25 @@ describe('openDevTools', () => {
 
     expect(webContents.openDevTools).not.toHaveBeenCalled();
     expect(webContents.executeJavaScript).toHaveBeenCalledWith('DevToolsAPI.showPanel("network")');
+  });
+
+  it('should show every panel with a command by its frontend id', async () => {
+    const shownPanelIds: string[] = [];
+    for (const panel of DEV_TOOLS_PANELS) {
+      const webContents = createFakeWebContents(true);
+      await openDevTools(webContents, panel);
+      shownPanelIds.push(...webContents.executeJavaScript.mock.calls.map(([code]) => code));
+    }
+
+    expect(shownPanelIds).toEqual([
+      'elements',
+      'console',
+      'sources',
+      'network',
+      'timeline',
+      'heap-profiler',
+      'resources'
+    ].map((panelId) => `DevToolsAPI.showPanel("${panelId}")`));
   });
 
   it('should leave the panel alone for the default panel', async () => {
