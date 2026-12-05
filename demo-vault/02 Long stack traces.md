@@ -8,7 +8,7 @@ This is the headline feature. When an error is thrown after it has passed throug
 
 ## Try it
 
-1. Make sure DevTools is open (`Ctrl`/`Cmd` + `Shift` + `I`) and switch to the **Console** tab.
+1. Make sure DevTools is open (`Ctrl/Cmd + Shift + I`) and switch to the **Console** tab.
 2. Click the **Run** button below. It deliberately throws `Error from alpha11` after routing through nine different async hops.
 3. Read the stack trace that appears in the console.
 

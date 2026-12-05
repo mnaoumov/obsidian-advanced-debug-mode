@@ -42,7 +42,7 @@ The trail and the snapshots go to the **Diagnostics folder** setting. Left empty
 
 ## Reading a heap snapshot
 
-1. Open DevTools (`Ctrl`/`Cmd` + `Shift` + `I`), and go to the **Memory** tab.
+1. Open DevTools (`Ctrl/Cmd + Shift + I`), and go to the **Memory** tab.
 2. Click **Load**, and pick the `.heapsnapshot` file.
 3. In the **Summary** view, sort by **Retained Size**. The constructors at the top hold the memory. Expand one, and select an object to see its **Retainers**: the chain of references that keeps it alive, which usually ends in the plugin or the cache that leaks.
 4. To see what grew, take two snapshots some minutes apart, load both, and pick **Comparison** in the second one.

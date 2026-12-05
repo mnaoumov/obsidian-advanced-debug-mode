@@ -60,7 +60,7 @@ export async function changeSettings(app: App, patch: DemoSettingsPatch): Promis
 /**
  * Closes Obsidian's own DevTools in the active window, if they are open. Desktop only.
  *
- * Manual equivalent: `Ctrl` + `Shift` + `I`, or the close button of the DevTools pane.
+ * Manual equivalent: `Ctrl + Shift + I`, or the close button of the DevTools pane.
  */
 export function closeDevTools(): void {
   const webContents = (Reflect.get(activeWindow, 'electron') as Electron | undefined)?.remote?.getCurrentWebContents();
