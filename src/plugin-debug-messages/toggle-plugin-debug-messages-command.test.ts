@@ -20,7 +20,7 @@ vi.mock('@mnaoumov/obsidian-lib/modals/select-item', () => ({
   selectItem: vi.fn()
 }));
 
-// eslint-disable-next-line import-x/first, import-x/imports-first -- vi.mock must precede imports.
+// eslint-disable-next-line import-x/first -- vi.mock must precede imports.
 import { TogglePluginDebugMessagesCommandHandler } from './toggle-plugin-debug-messages-command.ts';
 
 interface MockPluginNoticeComponent {
