@@ -7,7 +7,7 @@ A few smaller features round out the plugin. They are surfaced through commands 
 Obsidian's desktop app has DevTools built in; the mobile app does not, which makes debugging a plugin on a phone or tablet painful. `Advanced Debug Mode` adds a floating **DevTools** button to the mobile app so you can inspect the console and elements without tethering the device to a desktop.
 
 - Run `Advanced Debug Mode: Toggle DevTools button` from the command palette to show or hide the button.
-- On desktop this is unnecessary (`Ctrl` + `Shift` + `I` already opens DevTools), so the button is aimed at mobile. On desktop the in-page DevTools does not even start until you first show its button, because its console wraps every `console.*` method (see [Console messages keep their real source](#console-messages-keep-their-real-source)).
+- On desktop this is unnecessary (`Ctrl + Shift + I` already opens DevTools), so the button is aimed at mobile. On desktop the in-page DevTools does not even start until you first show its button, because its console wraps every `console.*` method (see [Console messages keep their real source](#console-messages-keep-their-real-source)).
 - On mobile it starts with the plugin, so its console already holds what was logged before you open it.
 
 ```code-button
@@ -23,7 +23,7 @@ Manual equivalent: run `Advanced Debug Mode: Toggle DevTools button` from the co
 
 ## DevTools on load and on a chosen panel
 
-On desktop, `Ctrl` + `Shift` + `I` opens Obsidian's DevTools, but only once the app is up, and always on the panel used last. A problem in the first seconds of a startup is easy to miss that way. Three desktop-only settings in the **DevTools** group, and one command per panel, close that gap:
+On desktop, `Ctrl + Shift + I` opens Obsidian's DevTools, but only once the app is up, and always on the panel used last. A problem in the first seconds of a startup is easy to miss that way. Three desktop-only settings in the **DevTools** group, and one command per panel, close that gap:
 
 - **Desktop: Open DevTools on load** opens DevTools as soon as `Advanced Debug Mode` loads, and in each pop-out window as it opens.
 - **Desktop: DevTools panel** picks the panel it opens on: `Last used`, or Elements, Console, Sources, Network, Performance, Memory or Application.
@@ -46,7 +46,7 @@ caption: Close DevTools again
 require('/demoSetup.ts').closeDevTools();
 ```
 
-Manual equivalent: run `Advanced Debug Mode: Open DevTools on Console` from the command palette, and press `Ctrl` + `Shift` + `I` to close DevTools again.
+Manual equivalent: run `Advanced Debug Mode: Open DevTools on Console` from the command palette, and press `Ctrl + Shift + I` to close DevTools again.
 
 ## Console messages keep their real source
 

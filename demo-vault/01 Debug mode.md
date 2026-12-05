@@ -35,7 +35,7 @@ require('/demoSetup.ts').setDebugMode(app, false);
 
 ## How to see the difference
 
-1. Open DevTools (`Ctrl`/`Cmd` + `Shift` + `I`).
+1. Open DevTools (`Ctrl/Cmd + Shift + I`).
 2. With debug mode **off**, trigger an error from any plugin (the **Run** button in [02 Long stack traces](<./02 Long stack traces.md>) is a good one) and note that the stack frames point at bundled `main.js` lines.
 3. Turn debug mode **on**, trigger the same error, and note that the frames now point at the original `.ts` source files.
 
