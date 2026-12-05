@@ -14,7 +14,7 @@ vi.mock('./plugin-debug-messages-view.ts', () => ({
   openPluginDebugMessagesView: vi.fn().mockResolvedValue(undefined)
 }));
 
-// eslint-disable-next-line import-x/first, import-x/imports-first -- vi.mock must precede imports.
+// eslint-disable-next-line import-x/first -- vi.mock must precede imports.
 import { OpenPluginDebugMessagesViewCommandHandler } from './open-plugin-debug-messages-view-command.ts';
 
 describe('OpenPluginDebugMessagesViewCommandHandler', () => {
