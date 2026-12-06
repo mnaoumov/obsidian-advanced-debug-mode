@@ -48,8 +48,9 @@ interface PluginLoadDelaysComponentLoadPluginParams {
  *
  * Obsidian loads the enabled plugins one at a time, in the order of `community-plugins.json`, awaiting each `onload`,
  * and only then loads the vault, the metadata cache and the layout. Every step is called through its instance, so the
- * patches installed here cover every plugin that loads after this one. That is why, while the delays are on, this
- * plugin keeps itself first in that order, and at startup names any plugin that still got there before it.
+ * patches installed here cover every plugin that loads after this one. That is why, while the delays, the measurement or
+ * the `Load first` setting is on, this plugin keeps itself first in that order, and at startup names any plugin that
+ * still got there before it.
  */
 export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
   private readonly app: App;
@@ -115,20 +116,28 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
         const oldValues = oldState.effectiveValues;
         const hasTurnedOnDelays = newValues.shouldDelayPluginLoading && !oldValues.shouldDelayPluginLoading;
         const hasTurnedOnMeasuring = newValues.shouldMeasurePluginLoadTimes && !oldValues.shouldMeasurePluginLoadTimes;
-        if (!hasTurnedOnDelays && !hasTurnedOnMeasuring) {
+        const hasTurnedOnLoadFirst = newValues.shouldLoadFirst && !oldValues.shouldLoadFirst;
+        if (!hasTurnedOnDelays && !hasTurnedOnMeasuring && !hasTurnedOnLoadFirst) {
           return;
         }
 
         this.ensureLoadsFirst();
+        const messages: string[] = [];
+        if (hasTurnedOnDelays) {
+          messages.push('Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.');
+        }
+        if (hasTurnedOnMeasuring) {
+          messages.push('Plugin load times are measured from now on. Reload Obsidian to measure the startup.');
+        }
+        if (hasTurnedOnLoadFirst) {
+          messages.push('This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.');
+        }
         this.showNoticeWithReload((f) => {
-          if (hasTurnedOnDelays) {
-            f.appendText('Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.');
-          }
-          if (hasTurnedOnDelays && hasTurnedOnMeasuring) {
-            f.createEl('br');
-          }
-          if (hasTurnedOnMeasuring) {
-            f.appendText('Plugin load times are measured from now on. Reload Obsidian to measure the startup.');
+          for (const [index, message] of messages.entries()) {
+            if (index > 0) {
+              f.createEl('br');
+            }
+            f.appendText(message);
           }
         });
       })
@@ -237,10 +246,11 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     }
 
     const { settings } = this.pluginSettingsComponent;
+    // With only `Load first` on, nothing of this plugin's own was skipped: it simply did not see those plugins start.
     const notDone = [
       settings.shouldDelayPluginLoading ? 'delayed' : '',
       settings.shouldMeasurePluginLoadTimes ? 'measured' : ''
-    ].filter(Boolean).join(' or ');
+    ].filter(Boolean).join(' or ') || 'observed';
     this.showNoticeWithReload((f) => {
       f.appendText('These plugins loaded before ');
       appendCodeBlock(f, this.getPluginName(this.pluginId));
@@ -300,7 +310,8 @@ function appendAppliedDelays(f: DocumentFragment, appliedDelays: readonly Applie
   }
 }
 
-// Both the delays and the measurement cover only the plugins that load after this one.
+// The delays and the measurement cover only the plugins that load after this one, and so do DevTools opened on load,
+// the console and debug namespace patches, and the long stack traces, which `shouldLoadFirst` is for.
 function needsToLoadFirst(settings: PluginSettings): boolean {
-  return settings.shouldDelayPluginLoading || settings.shouldMeasurePluginLoadTimes;
+  return settings.shouldLoadFirst || settings.shouldDelayPluginLoading || settings.shouldMeasurePluginLoadTimes;
 }

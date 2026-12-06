@@ -389,6 +389,66 @@ describe('PluginLoadDelaysComponent', () => {
     );
   });
 
+  it('should move itself first and name the plugins it did not see start when only Load first is on', async () => {
+    const { app, originalLoadPlugin, pluginLoadTimes, showNotice } = await createContext({
+      enabledPluginIds: ['plugin-a', OWN_ID],
+      loadedPluginIds: ['plugin-a', OWN_ID],
+      settings: { shouldLoadFirst: true }
+    });
+
+    expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
+    expect(app.plugins.saveConfig).toHaveBeenCalledOnce();
+    expect(getNoticeText(showNotice)).toBe(
+      'These plugins loaded before Advanced Debug Mode, so their loading was not observed: Alpha. The load order is fixed now; reload Obsidian to have them observed too.Reload'
+    );
+
+    await app.plugins.loadPlugin('plugin-b');
+    expect(originalLoadPlugin).toHaveBeenCalledWith('plugin-b');
+    expect(pluginLoadTimes.getStartupLoadTimes()).toEqual([]);
+  });
+
+  it('should move itself first and offer a reload when Load first is switched on', async () => {
+    const { app, pluginSettingsComponent, showNotice } = await createContext({ enabledPluginIds: ['plugin-a', OWN_ID] });
+
+    await pluginSettingsComponent.editAndSave((settings) => {
+      settings.shouldLoadFirst = true;
+    });
+    await waitForAllAsyncOperations();
+    expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
+    expect(getNoticeText(showNotice)).toBe(
+      'This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.Reload'
+    );
+  });
+
+  it('should leave the load order as it is when Load first is switched off', async () => {
+    const { app, pluginSettingsComponent, showNotice } = await createContext({
+      enabledPluginIds: [OWN_ID, 'plugin-a'],
+      settings: { shouldLoadFirst: true }
+    });
+
+    await pluginSettingsComponent.editAndSave((settings) => {
+      settings.shouldLoadFirst = false;
+    });
+    await waitForAllAsyncOperations();
+    expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
+    expect(app.plugins.saveConfig).not.toHaveBeenCalled();
+    expect(showNotice).not.toHaveBeenCalled();
+  });
+
+  it('should name every switch turned on together in one notice', async () => {
+    const { pluginSettingsComponent, showNotice } = await createContext({ enabledPluginIds: ['plugin-a', OWN_ID] });
+
+    await pluginSettingsComponent.editAndSave((settings) => {
+      settings.shouldLoadFirst = true;
+      settings.shouldMeasurePluginLoadTimes = true;
+    });
+    await waitForAllAsyncOperations();
+    expect(showNotice).toHaveBeenCalledOnce();
+    expect(getNoticeText(showNotice)).toBe(
+      'Plugin load times are measured from now on. Reload Obsidian to measure the startup.This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.Reload'
+    );
+  });
+
   it('should time a load with performance.now() by default', async () => {
     const { app, pluginLoadTimes } = await createContext({ settings: { shouldMeasurePluginLoadTimes: true }, shouldUseDefaultClock: true });
     await app.plugins.loadPlugin('plugin-a');

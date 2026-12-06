@@ -30,7 +30,7 @@ On desktop, `Ctrl + Shift + I` opens Obsidian's DevTools, but only once the app 
 - **Desktop: Close DevTools on unload** closes DevTools in every window when the plugin is disabled.
 - `Advanced Debug Mode: Open DevTools on Console` (and on Elements, Sources, Network, Performance, Memory and Application) opens DevTools in the active window, or switches the panel if they are open already. Bind the ones you use to hotkeys.
 
-Load the plugin early in the list of community plugins (or turn on **Measure plugin load times**, which keeps it first) so DevTools opens before the other plugins load.
+Turn on **Load first** (next section) so DevTools opens before the other plugins load.
 
 ```code-button
 ---
@@ -47,6 +47,28 @@ require('/demoSetup.ts').closeDevTools();
 ```
 
 Manual equivalent: run `Advanced Debug Mode: Open DevTools on Console` from the command palette, and press `Ctrl + Shift + I` to close DevTools again.
+
+## Load first
+
+Obsidian loads the enabled plugins one at a time, in the order of `.obsidian/community-plugins.json`, and waits for each `onload` before it starts the next. Whatever a plugin does while it loads before `Advanced Debug Mode` happens before DevTools opens, before the long stack traces are in place and before the debug namespaces and the notice logger are set up.
+
+**Load first** in the **Load order** group keeps `Advanced Debug Mode` first in that file, so it sees every other plugin start. The new order applies from the next start of the app, and at that start a notice names any plugin that still loaded before it. Turning the setting off leaves the order as it is. The plugin load delays and the plugin load times keep it first while they are on as well.
+
+```code-button
+---
+caption: Load Advanced Debug Mode first
+---
+await require('/demoSetup.ts').changeSettings(app, { shouldLoadFirst: true });
+```
+
+```code-button
+---
+caption: Stop keeping Advanced Debug Mode first
+---
+await require('/demoSetup.ts').changeSettings(app, { shouldLoadFirst: false });
+```
+
+Manual equivalent: open **Settings -> Community plugins -> `Advanced Debug Mode`** and turn **Load first** on or off, then reload the app.
 
 ## Console messages keep their real source
 
