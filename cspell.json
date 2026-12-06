@@ -28,6 +28,7 @@
     "offref",
     "Promisable",
     "statfs",
+    "templater",
     "tsbuildinfo",
     "unnumber",
     "unvalidated",

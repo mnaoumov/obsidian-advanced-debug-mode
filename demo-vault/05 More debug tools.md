@@ -123,7 +123,7 @@ A notice disappears after a few seconds, often before you have read it, and it n
   window.DEBUG.enable('advanced-debug-mode:notices');
   ```
 
-Each line reads like `[2026-11-27 02:05:09.007] Notice shown: <the notice's text>`, followed by the notice object. The messages are `console.debug` output, so DevTools shows them only with the **Verbose** level on, and the logger stack trace under each one names the code that showed the notice.
+Each line reads like `[2026-11-27 02:05:09.007] Notice shown (Templater (templater-obsidian)): <the notice's text>`, followed by the notice object. The part in parentheses is the source: `Obsidian` for Obsidian's own notices, the plugin's name and id for a plugin's, or `unknown` when the call stack names neither, as for a notice shown from a console command. The messages are `console.debug` output, so DevTools shows them only with the **Verbose** level on, and the logger stack trace under each one names the code that showed the notice.
 
 ## Abort the running operation
 
