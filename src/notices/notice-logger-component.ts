@@ -39,15 +39,20 @@ interface NoticeLoggerComponentConstructorParams {
   readonly pluginId: string;
 
   /**
-   * The manifests of the installed plugins, by id: Obsidian's `app.plugins.manifests`, read when a notice is logged.
+   * Obsidian's `app.plugins`, whose `manifests` give a plugin its name. Its `manifests` is read when a notice is logged,
+   * never kept, because Obsidian replaces that object when it reloads the manifests.
    */
-  readonly pluginManifests: Readonly<Record<string, PluginManifest | undefined>>;
+  readonly plugins: PluginManifestsHolder;
 }
 
 interface NoticeLoggerComponentLogParams {
   readonly eventName: string;
   readonly isConstructorCall: boolean;
   readonly notice: Notice;
+}
+
+interface PluginManifestsHolder {
+  readonly manifests: Readonly<Record<string, PluginManifest | undefined>>;
 }
 
 interface StackHolder {
@@ -66,11 +71,11 @@ export class NoticeLoggerComponent extends MonkeyAroundComponent {
   private readonly loggedNotices = new WeakSet<Notice>();
   private readonly noticePrototype: Notice;
   private readonly pluginId: string;
-  private readonly pluginManifests: Readonly<Record<string, PluginManifest | undefined>>;
+  private readonly plugins: PluginManifestsHolder;
 
   public constructor(params: NoticeLoggerComponentConstructorParams) {
     super();
-    this.pluginManifests = params.pluginManifests;
+    this.plugins = params.plugins;
     this.noticePrototype = params.noticePrototype;
     this.pluginId = params.pluginId;
   }
@@ -108,7 +113,7 @@ export class NoticeLoggerComponent extends MonkeyAroundComponent {
       shouldSkipConstructorFrame: isConstructorCall,
       stack: captureRawStack()
     });
-    return formatNoticeSource(source, this.pluginManifests);
+    return formatNoticeSource(source, this.plugins.manifests);
   }
 
   private log(params: NoticeLoggerComponentLogParams): void {

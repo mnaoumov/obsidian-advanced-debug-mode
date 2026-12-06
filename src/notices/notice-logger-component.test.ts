@@ -50,7 +50,7 @@ function createComponent(): NoticeLoggerComponent {
   const component = new NoticeLoggerComponent({
     noticePrototype: castTo<Notice>(FakeNotice.prototype),
     pluginId: 'advanced-debug-mode',
-    pluginManifests: {}
+    plugins: { manifests: {} }
   });
   component.load();
   return component;

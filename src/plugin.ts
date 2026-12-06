@@ -87,7 +87,7 @@ export class Plugin extends PluginBase {
       new NoticeLoggerComponent({
         noticePrototype: Notice.prototype,
         pluginId: this.manifest.id,
-        pluginManifests: this.app.plugins.manifests
+        plugins: this.app.plugins
       })
     );
 
