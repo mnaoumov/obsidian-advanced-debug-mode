@@ -85,9 +85,9 @@ export class Plugin extends PluginBase {
     // Also early, so the notices of the plugins loaded after this one are logged too.
     this.addChild(
       new NoticeLoggerComponent({
-        getPluginName: (pluginId): null | string => this.app.plugins.manifests[pluginId]?.name ?? null,
         noticePrototype: Notice.prototype,
-        pluginId: this.manifest.id
+        pluginId: this.manifest.id,
+        pluginManifests: this.app.plugins.manifests
       })
     );
 

@@ -1,3 +1,5 @@
+import type { PluginManifest } from 'obsidian';
+
 /**
  * A frame of a built-in function, which has no script location.
  */
@@ -143,20 +145,17 @@ export function classifyStackFrame(line: string): null | StackFrameKind {
  * Formats a notice source for the log line.
  *
  * @param source - The source.
- * @param getPluginName - Returns an installed plugin's name by its id, or `null` when it is not installed.
+ * @param pluginManifests - The manifests of the installed plugins, by id, which give a plugin its name.
  * @returns `Obsidian`, `<plugin name> (<plugin id>)`, or `unknown`.
  */
-export function formatNoticeSource(source: NoticeSource, getPluginName: (pluginId: string) => null | string): string {
+export function formatNoticeSource(source: NoticeSource, pluginManifests: Readonly<Record<string, PluginManifest | undefined>>): string {
   switch (source.kind) {
     case 'obsidian': {
       return 'Obsidian';
     }
     case 'plugin': {
-      const pluginName = getPluginName(source.pluginId);
-      return pluginName === null ? source.pluginId : `${pluginName} (${source.pluginId})`;
-    }
-    case 'unknown': {
-      return 'unknown';
+      const pluginName = pluginManifests[source.pluginId]?.name;
+      return pluginName === undefined ? source.pluginId : `${pluginName} (${source.pluginId})`;
     }
     default: {
       return 'unknown';

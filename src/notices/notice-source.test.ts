@@ -1,3 +1,6 @@
+import type { PluginManifest } from 'obsidian';
+
+import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import {
   describe,
   expect,
@@ -30,6 +33,10 @@ describe('classifyStackFrame', () => {
   it('should read a plugin frame and decode its id', () => {
     expect(classifyStackFrame('    at Plugin.onload (plugin:my%20plugin:12:3)')).toEqual({ kind: 'plugin', pluginId: 'my plugin' });
     expect(classifyStackFrame('    at plugin:templater-obsidian:1:2')).toEqual({ kind: 'plugin', pluginId: 'templater-obsidian' });
+  });
+
+  it('should keep a plugin id that is not valid percent-encoding as it is', () => {
+    expect(classifyStackFrame('    at plugin:broken%E0%A4:1:2')).toEqual({ kind: 'plugin', pluginId: 'broken%E0%A4' });
   });
 
   it('should read the desktop and mobile Obsidian scripts as Obsidian', () => {
@@ -105,15 +112,12 @@ describe('getNoticeSourceFromStack', () => {
   });
 });
 
-function getPluginName(pluginId: string): null | string {
-  return pluginId === 'templater-obsidian' ? 'Templater' : null;
-}
-
 describe('formatNoticeSource', () => {
   it('should format each kind', () => {
-    expect(formatNoticeSource({ kind: 'obsidian' }, getPluginName)).toBe('Obsidian');
-    expect(formatNoticeSource({ kind: 'plugin', pluginId: 'templater-obsidian' }, getPluginName)).toBe('Templater (templater-obsidian)');
-    expect(formatNoticeSource({ kind: 'plugin', pluginId: 'gone' }, getPluginName)).toBe('gone');
-    expect(formatNoticeSource({ kind: 'unknown' }, getPluginName)).toBe('unknown');
+    const pluginManifests = { 'templater-obsidian': castTo<PluginManifest>({ id: 'templater-obsidian', name: 'Templater' }) };
+    expect(formatNoticeSource({ kind: 'obsidian' }, pluginManifests)).toBe('Obsidian');
+    expect(formatNoticeSource({ kind: 'plugin', pluginId: 'templater-obsidian' }, pluginManifests)).toBe('Templater (templater-obsidian)');
+    expect(formatNoticeSource({ kind: 'plugin', pluginId: 'gone' }, pluginManifests)).toBe('gone');
+    expect(formatNoticeSource({ kind: 'unknown' }, pluginManifests)).toBe('unknown');
   });
 });

@@ -1,4 +1,7 @@
-import type { Notice } from 'obsidian';
+import type {
+  Notice,
+  PluginManifest
+} from 'obsidian';
 
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
 import { getDebugger } from '@mnaoumov/typescript-lib/debug';
@@ -21,11 +24,6 @@ const NOTICE_SOURCE_STACK_TRACE_LIMIT = 50;
 
 interface NoticeLoggerComponentConstructorParams {
   /**
-   * Returns an installed plugin's name by its id, or `null` when it is not installed.
-   */
-  readonly getPluginName: (pluginId: string) => null | string;
-
-  /**
    * Obsidian's `Notice.prototype`.
    *
    * Its `setAutoHide` (declared by `obsidian-typings`, not by `obsidian.d.ts`) is patched because Obsidian's `Notice`
@@ -39,6 +37,11 @@ interface NoticeLoggerComponentConstructorParams {
    * This plugin's id, whose frames at the top of the captured stack are the logger's own.
    */
   readonly pluginId: string;
+
+  /**
+   * The manifests of the installed plugins, by id: Obsidian's `app.plugins.manifests`, read when a notice is logged.
+   */
+  readonly pluginManifests: Readonly<Record<string, PluginManifest | undefined>>;
 }
 
 interface NoticeLoggerComponentLogParams {
@@ -48,7 +51,7 @@ interface NoticeLoggerComponentLogParams {
 }
 
 interface StackHolder {
-  readonly stack?: string;
+  readonly stack: string;
 }
 
 /**
@@ -60,14 +63,14 @@ interface StackHolder {
  * the call stack at the patch names the code that showed the notice.
  */
 export class NoticeLoggerComponent extends MonkeyAroundComponent {
-  private readonly getPluginName: (pluginId: string) => null | string;
   private readonly loggedNotices = new WeakSet<Notice>();
   private readonly noticePrototype: Notice;
   private readonly pluginId: string;
+  private readonly pluginManifests: Readonly<Record<string, PluginManifest | undefined>>;
 
   public constructor(params: NoticeLoggerComponentConstructorParams) {
     super();
-    this.getPluginName = params.getPluginName;
+    this.pluginManifests = params.pluginManifests;
     this.noticePrototype = params.noticePrototype;
     this.pluginId = params.pluginId;
   }
@@ -105,7 +108,7 @@ export class NoticeLoggerComponent extends MonkeyAroundComponent {
       shouldSkipConstructorFrame: isConstructorCall,
       stack: captureRawStack()
     });
-    return formatNoticeSource(source, this.getPluginName);
+    return formatNoticeSource(source, this.pluginManifests);
   }
 
   private log(params: NoticeLoggerComponentLogParams): void {
@@ -155,7 +158,7 @@ export function formatNoticeTime(date: Date): string {
  * @returns The stack trace.
  */
 function captureRawStack(): string {
-  const holder: StackHolder = {};
+  const holder: StackHolder = { stack: '' };
   const originalStackTraceLimit = Error.stackTraceLimit;
   Error.stackTraceLimit = Math.max(originalStackTraceLimit, NOTICE_SOURCE_STACK_TRACE_LIMIT);
   try {
@@ -163,5 +166,5 @@ function captureRawStack(): string {
   } finally {
     Error.stackTraceLimit = originalStackTraceLimit;
   }
-  return holder.stack ?? '';
+  return holder.stack;
 }
