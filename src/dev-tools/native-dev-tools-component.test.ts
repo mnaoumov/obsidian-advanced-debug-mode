@@ -33,17 +33,30 @@ interface FakeWindow {
   readonly win: Window;
 }
 
-async function createContext(settings: Record<string, unknown>): Promise<Context> {
+interface FakeWorkspaceWindow {
+  readonly win: Window;
+}
+
+async function createContext(settings: Record<string, unknown>, alreadyOpenPopOuts: readonly Window[] = []): Promise<Context> {
   const main = createFakeWindow();
-  type WindowListener = (workspaceWindow: unknown, win: Window) => void;
+  type WindowListener = (workspaceWindow: FakeWorkspaceWindow, win: Window) => void;
   const listeners = new Map<string, WindowListener>();
   const app = castTo<App>({
     workspace: {
+      iterateAllLeaves: (callback: (leaf: object) => void): void => {
+        for (const win of [main.win, ...alreadyOpenPopOuts]) {
+          callback({ getContainer: () => ({ win }) });
+        }
+      },
       offref: vi.fn(),
       on: (name: string, listener: WindowListener): object => {
         listeners.set(name, listener);
         return {};
-      }
+      },
+      onLayoutReady: (callback: () => void): void => {
+        callback();
+      },
+      rootSplit: { win: main.win }
     }
   });
   const pluginSettingsComponent = new PluginSettingsComponent({
@@ -57,14 +70,18 @@ async function createContext(settings: Record<string, unknown>): Promise<Context
 
   const component = new NativeDevToolsComponent({ app, mainWindow: main.win, pluginSettingsComponent });
   component.load();
+  // Pop-outs are reached once the layout is ready, which `forEachWindow` waits for on a timer.
+  await new Promise((resolve) => {
+    window.setTimeout(resolve, 0);
+  });
   return {
     closeWindow: (win): void => {
-      listeners.get('window-close')?.({}, win);
+      listeners.get('window-close')?.({ win }, win);
     },
     component,
     main,
     openWindow: (win): void => {
-      listeners.get('window-open')?.({}, win);
+      listeners.get('window-open')?.({ win }, win);
     }
   };
 }
@@ -128,6 +145,27 @@ describe('NativeDevToolsComponent', () => {
       expect(popOut.executeJavaScript).toHaveBeenCalledWith('DevToolsAPI.showPanel("console")');
     });
     expect(main.openDevTools).toHaveBeenCalledOnce();
+  });
+
+  it('should open DevTools in a pop-out that was already open on load', async () => {
+    const popOut = createFakeWindow();
+    const { main } = await createContext({ devToolsPanel: DevToolsPanel.Memory, shouldOpenDevToolsOnLoad: true }, [popOut.win]);
+
+    await vi.waitFor(() => {
+      expect(popOut.executeJavaScript).toHaveBeenCalledWith('DevToolsAPI.showPanel("heap-profiler")');
+    });
+    expect(main.openDevTools).toHaveBeenCalledOnce();
+  });
+
+  it('should leave DevTools of a pop-out that closes while loaded to the window', async () => {
+    const { closeWindow, component, openWindow } = await createContext({ shouldCloseDevToolsOnUnload: true });
+    const popOut = createFakeWindow();
+    openWindow(popOut.win);
+    await component.openDevTools(DevToolsPanel.Default, popOut.win);
+
+    closeWindow(popOut.win);
+
+    expect(popOut.closeDevTools).not.toHaveBeenCalled();
   });
 
   it('should close DevTools in every known window on unload when that is on', async () => {
