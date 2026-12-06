@@ -1,5 +1,7 @@
 // Chromium's DevTools, as Electron opens them for a window. Not `eruda`, which is the in-page DevTools for mobile.
 
+import type { InteropElectronModule } from '@obsidian-typings/obsidian-public-latest';
+
 export enum DevToolsPanel {
   Application = 'Application',
   Console = 'Console',
@@ -48,18 +50,6 @@ interface DevToolsWebContents {
   readonly openDevTools: () => void;
 }
 
-interface Electron {
-  readonly remote?: ElectronRemote;
-}
-
-interface ElectronRemote {
-  readonly getCurrentWebContents: () => DevToolsWebContents;
-}
-
-interface ElectronWindow {
-  readonly electron?: Electron;
-}
-
 export function closeDevTools(webContents: DevToolsWebContents): void {
   if (webContents.isDevToolsOpened()) {
     webContents.closeDevTools();
@@ -67,9 +57,11 @@ export function closeDevTools(webContents: DevToolsWebContents): void {
 }
 
 // Obsidian's desktop app puts `electron`, with `@electron/remote` as its `remote`, on every window it creates, the pop-outs too.
-// `null` where there is none: on mobile, or in a window Obsidian did not set up.
+// `null` where there is none: on mobile, or in a window Obsidian did not set up. `obsidian-typings` declares both as always
+// there, which holds only on desktop, so they are read as possibly missing.
 export function getWindowWebContents(win: Window): DevToolsWebContents | null {
-  return (win as ElectronWindow).electron?.remote?.getCurrentWebContents() ?? null;
+  const electron = win.electron as Partial<InteropElectronModule> | undefined;
+  return electron?.remote?.getCurrentWebContents() ?? null;
 }
 
 export async function openDevTools(webContents: DevToolsWebContents, panel: DevToolsPanel): Promise<void> {
