@@ -105,9 +105,11 @@ describe('getNoticeSourceFromStack', () => {
   });
 });
 
-describe('formatNoticeSource', () => {
-  const getPluginName = (pluginId: string): string | undefined => pluginId === 'templater-obsidian' ? 'Templater' : undefined;
+function getPluginName(pluginId: string): null | string {
+  return pluginId === 'templater-obsidian' ? 'Templater' : null;
+}
 
+describe('formatNoticeSource', () => {
   it('should format each kind', () => {
     expect(formatNoticeSource({ kind: 'obsidian' }, getPluginName)).toBe('Obsidian');
     expect(formatNoticeSource({ kind: 'plugin', pluginId: 'templater-obsidian' }, getPluginName)).toBe('Templater (templater-obsidian)');

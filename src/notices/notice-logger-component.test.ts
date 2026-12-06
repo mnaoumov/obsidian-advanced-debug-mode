@@ -48,7 +48,7 @@ class FakeNotice {
 
 function createComponent(): NoticeLoggerComponent {
   const component = new NoticeLoggerComponent({
-    getPluginName: () => undefined,
+    getPluginName: (): null => null,
     noticePrototype: castTo<Notice>(FakeNotice.prototype),
     pluginId: 'advanced-debug-mode'
   });

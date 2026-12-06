@@ -19,17 +19,11 @@ export const NOTICES_DEBUG_NAMESPACE = 'advanced-debug-mode:notices';
  */
 const NOTICE_SOURCE_STACK_TRACE_LIMIT = 50;
 
-interface LogParams {
-  readonly eventName: string;
-  readonly isConstructorCall: boolean;
-  readonly notice: Notice;
-}
-
 interface NoticeLoggerComponentConstructorParams {
   /**
-   * Returns an installed plugin's name by its id, or `undefined` when it is not installed.
+   * Returns an installed plugin's name by its id, or `null` when it is not installed.
    */
-  readonly getPluginName: (pluginId: string) => string | undefined;
+  readonly getPluginName: (pluginId: string) => null | string;
 
   /**
    * Obsidian's `Notice.prototype`.
@@ -47,6 +41,16 @@ interface NoticeLoggerComponentConstructorParams {
   readonly pluginId: string;
 }
 
+interface NoticeLoggerComponentLogParams {
+  readonly eventName: string;
+  readonly isConstructorCall: boolean;
+  readonly notice: Notice;
+}
+
+interface StackHolder {
+  readonly stack?: string;
+}
+
 /**
  * Logs every notice, with its source, its text and the time it was shown or changed, through
  * {@link NOTICES_DEBUG_NAMESPACE}.
@@ -56,7 +60,7 @@ interface NoticeLoggerComponentConstructorParams {
  * the call stack at the patch names the code that showed the notice.
  */
 export class NoticeLoggerComponent extends MonkeyAroundComponent {
-  private readonly getPluginName: (pluginId: string) => string | undefined;
+  private readonly getPluginName: (pluginId: string) => null | string;
   private readonly loggedNotices = new WeakSet<Notice>();
   private readonly noticePrototype: Notice;
   private readonly pluginId: string;
@@ -104,7 +108,7 @@ export class NoticeLoggerComponent extends MonkeyAroundComponent {
     return formatNoticeSource(source, this.getPluginName);
   }
 
-  private log(params: LogParams): void {
+  private log(params: NoticeLoggerComponentLogParams): void {
     const noticeDebugger = getDebugger(NOTICES_DEBUG_NAMESPACE);
     if (!noticeDebugger.enabled) {
       return;
@@ -151,7 +155,7 @@ export function formatNoticeTime(date: Date): string {
  * @returns The stack trace.
  */
 function captureRawStack(): string {
-  const holder: { stack?: string } = {};
+  const holder: StackHolder = {};
   const originalStackTraceLimit = Error.stackTraceLimit;
   Error.stackTraceLimit = Math.max(originalStackTraceLimit, NOTICE_SOURCE_STACK_TRACE_LIMIT);
   try {

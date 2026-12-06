@@ -77,7 +77,7 @@ module.exports = class extends Plugin { onload() { ${onloadBody} } };`
         }
 
         await writeProbe(probeId, `window['${probeShowNoticeKey}'] = (text) => new Notice(text);`);
-        await writeProbe(failingProbeId, `throw new Error('Notice source probe failure');`);
+        await writeProbe(failingProbeId, 'throw new Error(\'Notice source probe failure\');');
         await app.plugins.loadManifests();
         await app.plugins.enablePlugin(probeId);
 
@@ -118,7 +118,7 @@ module.exports = class extends Plugin { onload() { ${onloadBody} } };`
           for (const notice of [directNotice, probeNotice, pluginNotice]) {
             notice.hide();
           }
-          for (const el of Array.from(document.querySelectorAll('.notice'))) {
+          for (const el of document.querySelectorAll('.notice')) {
             el.remove();
           }
           const linesWhileOn = takeLines();
@@ -139,13 +139,13 @@ module.exports = class extends Plugin { onload() { ${onloadBody} } };`
 
     expect(result.linesWhileOff).toEqual([]);
     expect(result.linesWhileOn).toEqual([
-      expect.stringMatching(new RegExp(`${TIME_PATTERN} \\| Notice shown \\| Advanced Debug Mode \\(advanced-debug-mode\\) \\| .+`)),
+      expect.stringMatching(new RegExp(String.raw`${TIME_PATTERN} \| Notice shown \| Advanced Debug Mode \(advanced-debug-mode\) \| .+`)),
       expect.stringMatching(
-        new RegExp(`${TIME_PATTERN} \\| Notice shown \\| Notice source probe A \\(advanced-debug-mode-notice-source-probe\\) \\| Notice source probe$`)
+        new RegExp(String.raw`${TIME_PATTERN} \| Notice shown \| Notice source probe A \(advanced-debug-mode-notice-source-probe\) \| Notice source probe$`)
       ),
-      expect.stringMatching(new RegExp(`${TIME_PATTERN} \\| Notice shown \\| Obsidian \\| .*advanced-debug-mode-notice-source-failing-probe`)),
-      expect.stringMatching(new RegExp(`${TIME_PATTERN} \\| Notice shown \\| unknown \\| Notice logger probe$`)),
-      expect.stringMatching(new RegExp(`${TIME_PATTERN} \\| Notice message changed \\| unknown \\| Notice logger probe, changed$`))
+      expect.stringMatching(new RegExp(String.raw`${TIME_PATTERN} \| Notice shown \| Obsidian \| .*advanced-debug-mode-notice-source-failing-probe`)),
+      expect.stringMatching(new RegExp(String.raw`${TIME_PATTERN} \| Notice shown \| unknown \| Notice logger probe$`)),
+      expect.stringMatching(new RegExp(String.raw`${TIME_PATTERN} \| Notice message changed \| unknown \| Notice logger probe, changed$`))
     ]);
   });
 });

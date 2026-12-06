@@ -1,38 +1,70 @@
 /**
+ * A frame of a built-in function, which has no script location.
+ */
+export interface NativeStackFrame {
+  readonly kind: 'native';
+}
+
+/**
  * Where a notice came from: Obsidian's own code, a plugin, or a call stack that does not say.
  */
-export type NoticeSource =
-  | {
-    readonly kind: 'obsidian';
-  }
-  | {
-    readonly kind: 'plugin';
-    readonly pluginId: string;
-  }
-  | {
-    readonly kind: 'unknown';
-  };
+export type NoticeSource = ObsidianNoticeSource | PluginNoticeSource | UnknownNoticeSource;
+
+/**
+ * A notice shown by Obsidian's own code.
+ */
+export interface ObsidianNoticeSource {
+  readonly kind: 'obsidian';
+}
+
+/**
+ * A frame in Obsidian's own scripts.
+ */
+export interface ObsidianStackFrame {
+  readonly kind: 'obsidian';
+}
+
+/**
+ * A frame in any other script, such as code typed into the console.
+ */
+export interface OtherStackFrame {
+  readonly kind: 'other';
+}
+
+/**
+ * A notice shown by a plugin.
+ */
+export interface PluginNoticeSource {
+  readonly kind: 'plugin';
+  readonly pluginId: string;
+}
+
+/**
+ * A frame in a plugin's script.
+ */
+export interface PluginStackFrame {
+  readonly kind: 'plugin';
+  readonly pluginId: string;
+}
+
+/**
+ * A separator line the long stack traces put between the frames of one async step and the next.
+ */
+export interface SeparatorStackFrame {
+  readonly kind: 'separator';
+}
 
 /**
  * The kind of one stack frame, as far as the notice source is concerned.
  */
-export type StackFrameKind =
-  | {
-    readonly kind: 'native';
-  }
-  | {
-    readonly kind: 'obsidian';
-  }
-  | {
-    readonly kind: 'other';
-  }
-  | {
-    readonly kind: 'plugin';
-    readonly pluginId: string;
-  }
-  | {
-    readonly kind: 'separator';
-  };
+export type StackFrameKind = NativeStackFrame | ObsidianStackFrame | OtherStackFrame | PluginStackFrame | SeparatorStackFrame;
+
+/**
+ * A notice whose call stack names neither Obsidian nor a plugin.
+ */
+export interface UnknownNoticeSource {
+  readonly kind: 'unknown';
+}
 
 interface GetNoticeSourceFromStackParams {
   /**
@@ -111,21 +143,24 @@ export function classifyStackFrame(line: string): null | StackFrameKind {
  * Formats a notice source for the log line.
  *
  * @param source - The source.
- * @param getPluginName - Returns an installed plugin's name by its id, or `undefined` when it is not installed.
+ * @param getPluginName - Returns an installed plugin's name by its id, or `null` when it is not installed.
  * @returns `Obsidian`, `<plugin name> (<plugin id>)`, or `unknown`.
  */
-export function formatNoticeSource(source: NoticeSource, getPluginName: (pluginId: string) => string | undefined): string {
+export function formatNoticeSource(source: NoticeSource, getPluginName: (pluginId: string) => null | string): string {
   switch (source.kind) {
-    case 'obsidian':
+    case 'obsidian': {
       return 'Obsidian';
+    }
     case 'plugin': {
       const pluginName = getPluginName(source.pluginId);
-      return pluginName === undefined ? source.pluginId : `${pluginName} (${source.pluginId})`;
+      return pluginName === null ? source.pluginId : `${pluginName} (${source.pluginId})`;
     }
-    case 'unknown':
+    case 'unknown': {
       return 'unknown';
-    default:
+    }
+    default: {
       return 'unknown';
+    }
   }
 }
 
@@ -147,7 +182,7 @@ export function formatNoticeSource(source: NoticeSource, getPluginName: (pluginI
 export function getNoticeSourceFromStack(params: GetNoticeSourceFromStackParams): NoticeSource {
   const frames = params.stack
     .split('\n')
-    .map(classifyStackFrame)
+    .map((line) => classifyStackFrame(line))
     .filter((frame): frame is StackFrameKind => frame !== null && frame.kind !== 'native');
 
   let index = 0;
@@ -161,12 +196,15 @@ export function getNoticeSourceFromStack(params: GetNoticeSourceFromStackParams)
 
   const callerFrame = frames[index];
   switch (callerFrame?.kind) {
-    case 'obsidian':
+    case 'obsidian': {
       return { kind: 'obsidian' };
-    case 'plugin':
+    }
+    case 'plugin': {
       return { kind: 'plugin', pluginId: callerFrame.pluginId };
-    default:
+    }
+    default: {
       return { kind: 'unknown' };
+    }
   }
 }
 
