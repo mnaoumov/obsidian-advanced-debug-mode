@@ -48,7 +48,9 @@ class FakeNotice {
 
 function createComponent(): NoticeLoggerComponent {
   const component = new NoticeLoggerComponent({
-    noticePrototype: castTo<Notice>(FakeNotice.prototype)
+    getPluginName: () => undefined,
+    noticePrototype: castTo<Notice>(FakeNotice.prototype),
+    pluginId: 'advanced-debug-mode'
   });
   component.load();
   return component;
@@ -57,8 +59,9 @@ function createComponent(): NoticeLoggerComponent {
 // The `debug` library prefixes the format string with the namespace and may add color and stack-trace arguments, so a
 // call is matched by the arguments it must carry rather than by position.
 function expectLogged(call: undefined | unknown[], eventName: string, text: string): void {
-  expect(call?.[0]).toEqual(expect.stringContaining('[%s] %s: %s'));
-  expect(call).toEqual(expect.arrayContaining([FORMATTED_NOW, eventName, text]));
+  expect(call?.[0]).toEqual(expect.stringContaining('[%s] %s (%s): %s'));
+  // The fake is constructed from a test file, which no frame pattern names, so its source is unknown.
+  expect(call).toEqual(expect.arrayContaining([FORMATTED_NOW, eventName, 'unknown', text]));
 }
 
 describe('formatNoticeTime', () => {

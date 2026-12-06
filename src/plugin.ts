@@ -83,7 +83,13 @@ export class Plugin extends PluginBase {
     );
 
     // Also early, so the notices of the plugins loaded after this one are logged too.
-    this.addChild(new NoticeLoggerComponent({ noticePrototype: Notice.prototype }));
+    this.addChild(
+      new NoticeLoggerComponent({
+        getPluginName: (pluginId) => this.app.plugins.manifests[pluginId]?.name,
+        noticePrototype: Notice.prototype,
+        pluginId: this.manifest.id
+      })
+    );
 
     this.addChild(
       new DebugSwitchesComponent({
