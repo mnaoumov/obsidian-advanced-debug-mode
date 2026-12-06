@@ -1,13 +1,26 @@
-import type { Notice } from 'obsidian';
+import type {
+  Notice,
+  PluginManifest
+} from 'obsidian';
 
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
 import { getDebugger } from '@mnaoumov/typescript-lib/debug';
+
+import {
+  formatNoticeSource,
+  getNoticeSourceFromStack
+} from './notice-source.ts';
 
 /**
  * The `debug`-library namespace every notice is logged through. It sits under the plugin's own `advanced-debug-mode:*`,
  * so the `Plugin debug messages` view and the toggle command turn it on and off with the rest of the plugin's messages.
  */
 export const NOTICES_DEBUG_NAMESPACE = 'advanced-debug-mode:notices';
+
+/**
+ * Enough frames for the logger's own, the `Notice` constructor's and the caller's, whatever limit is set.
+ */
+const NOTICE_SOURCE_STACK_TRACE_LIMIT = 50;
 
 interface NoticeLoggerComponentConstructorParams {
   /**
@@ -19,22 +32,52 @@ interface NoticeLoggerComponentConstructorParams {
    * replaced `Notice` constructor would only see the plugins that read `obsidian.Notice` after the patch.
    */
   readonly noticePrototype: Notice;
+
+  /**
+   * This plugin's id, whose frames at the top of the captured stack are the logger's own.
+   */
+  readonly pluginId: string;
+
+  /**
+   * Obsidian's `app.plugins`, whose `manifests` give a plugin its name. Its `manifests` is read when a notice is logged,
+   * never kept, because Obsidian replaces that object when it reloads the manifests.
+   */
+  readonly plugins: PluginManifestsHolder;
+}
+
+interface NoticeLoggerComponentLogParams {
+  readonly eventName: string;
+  readonly isConstructorCall: boolean;
+  readonly notice: Notice;
+}
+
+interface PluginManifestsHolder {
+  readonly manifests: Readonly<Record<string, PluginManifest | undefined>>;
+}
+
+interface StackHolder {
+  readonly stack: string;
 }
 
 /**
- * Logs every notice, with its text and the time it was shown or changed, through {@link NOTICES_DEBUG_NAMESPACE}.
+ * Logs every notice, with its source, its text and the time it was shown or changed, through
+ * {@link NOTICES_DEBUG_NAMESPACE}.
  *
  * Ported from `Notice logger` (MIT), which logged each notice it found with a `MutationObserver` on the document body.
- * Patching the prototype instead logs synchronously, so the message sits next to the console messages around it and
- * its logger stack trace names the code that showed the notice.
+ * Patching the prototype instead logs synchronously, so the message sits next to the console messages around it, and
+ * the call stack at the patch names the code that showed the notice.
  */
 export class NoticeLoggerComponent extends MonkeyAroundComponent {
   private readonly loggedNotices = new WeakSet<Notice>();
   private readonly noticePrototype: Notice;
+  private readonly pluginId: string;
+  private readonly plugins: PluginManifestsHolder;
 
   public constructor(params: NoticeLoggerComponentConstructorParams) {
     super();
+    this.plugins = params.plugins;
     this.noticePrototype = params.noticePrototype;
+    this.pluginId = params.pluginId;
   }
 
   public override onload(): void {
@@ -46,7 +89,7 @@ export class NoticeLoggerComponent extends MonkeyAroundComponent {
         const result = fallback();
         if (!this.loggedNotices.has(originalThis)) {
           this.loggedNotices.add(originalThis);
-          this.log('Notice shown', originalThis);
+          this.log({ eventName: 'Notice shown', isConstructorCall: true, notice: originalThis });
         }
         return result;
       }
@@ -58,20 +101,37 @@ export class NoticeLoggerComponent extends MonkeyAroundComponent {
       patchHandler: ({ fallback, originalThis }) => {
         const result = fallback();
         this.loggedNotices.add(originalThis);
-        this.log('Notice message changed', originalThis);
+        this.log({ eventName: 'Notice message changed', isConstructorCall: false, notice: originalThis });
         return result;
       }
     });
   }
 
-  private log(eventName: string, notice: Notice): void {
+  private getSource(isConstructorCall: boolean): string {
+    const source = getNoticeSourceFromStack({
+      ownPluginId: this.pluginId,
+      shouldSkipConstructorFrame: isConstructorCall,
+      stack: captureRawStack()
+    });
+    return formatNoticeSource(source, this.plugins.manifests);
+  }
+
+  private log(params: NoticeLoggerComponentLogParams): void {
     const noticeDebugger = getDebugger(NOTICES_DEBUG_NAMESPACE);
     if (!noticeDebugger.enabled) {
       return;
     }
 
+    const source = this.getSource(params.isConstructorCall);
     // The text goes in as an argument, never into the format string, so a `%` in it is not read as a placeholder.
-    noticeDebugger('[%s] %s: %s', formatNoticeTime(new Date()), eventName, notice.messageEl.textContent, notice);
+    noticeDebugger(
+      '[%s] %s (%s): %s',
+      formatNoticeTime(new Date()),
+      params.eventName,
+      source,
+      params.notice.messageEl.textContent,
+      params.notice
+    );
   }
 }
 
@@ -91,4 +151,25 @@ export function formatNoticeTime(date: Date): string {
   function pad(value: number, digits = DAY_DIGITS): string {
     return String(value).padStart(digits, '0');
   }
+}
+
+/**
+ * Captures V8's own stack trace of the current call.
+ *
+ * `Error.captureStackTrace` on a plain object, not `new Error().stack`, because with long stack traces on, `Error` is
+ * this plugin's patched class, whose `stack` drops this plugin's own frames and appends async ones. The limit is raised
+ * for the capture only.
+ *
+ * @returns The stack trace.
+ */
+function captureRawStack(): string {
+  const holder: StackHolder = { stack: '' };
+  const originalStackTraceLimit = Error.stackTraceLimit;
+  Error.stackTraceLimit = Math.max(originalStackTraceLimit, NOTICE_SOURCE_STACK_TRACE_LIMIT);
+  try {
+    Error.captureStackTrace(holder);
+  } finally {
+    Error.stackTraceLimit = originalStackTraceLimit;
+  }
+  return holder.stack;
 }
