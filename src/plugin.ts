@@ -9,13 +9,10 @@ import { PluginRibbonIconRegistrar } from '@mnaoumov/obsidian-lib/ribbon-icon-re
 import { PluginViewRegistrar } from '@mnaoumov/obsidian-lib/view-registrar';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { getDebugController } from '@mnaoumov/typescript-lib/debug';
-import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import {
   FileSystemAdapter,
   Notice
 } from 'obsidian';
-
-import type { NoticePrototype } from './notices/notice-logger-component.ts';
 
 import { DebugMode } from './debug-controls/debug-mode.ts';
 import { DebugSwitchesComponent } from './debug-controls/debug-switches-component.ts';
@@ -86,7 +83,7 @@ export class Plugin extends PluginBase {
     );
 
     // Also early, so the notices of the plugins loaded after this one are logged too.
-    this.addChild(new NoticeLoggerComponent({ noticePrototype: castTo<NoticePrototype>(Notice.prototype) }));
+    this.addChild(new NoticeLoggerComponent({ noticePrototype: Notice.prototype }));
 
     this.addChild(
       new DebugSwitchesComponent({
