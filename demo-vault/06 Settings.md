@@ -33,6 +33,13 @@ See [05 More debug tools](<./05 More debug tools.md>). Desktop only.
 - `shouldCloseDevToolsOnUnload`
   - close DevTools in every window when the plugin unloads (off by default).
 
+## Load order
+
+See [05 More debug tools](<./05 More debug tools.md>), section **Load first**.
+
+- `shouldLoadFirst`
+  - keep the plugin first in `.obsidian/community-plugins.json`, so it loads before every other plugin from the next start (off by default). Turning it off leaves the order as it is.
+
 ## Debug switches
 
 - `debugSwitches`

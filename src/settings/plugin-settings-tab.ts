@@ -309,6 +309,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.getDevToolsGroup(),
+      this.getLoadOrderGroup(),
       this.getMemoryTroubleshootingGroup(),
       this.getPluginLoadDelaysGroup(),
       this.getPluginLoadTimesGroup(),
@@ -401,6 +402,31 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           render: (setting) => {
             setting.addToggle((toggle) => {
               this.bind({ propertyName: 'shouldCloseDevToolsOnUnload', valueComponent: toggle });
+            });
+          }
+        })
+      ]
+    });
+  }
+
+  private getLoadOrderGroup(): SettingDefinitionGroup {
+    return this.settingGroupEx({
+      heading: 'Load order',
+      items: [
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Obsidian loads the enabled plugins one at a time, in the order of ');
+            appendCodeBlock(f, 'community-plugins.json');
+            f.appendText('. With this on, this plugin keeps itself first in that order, so DevTools opened on load, the long stack traces and the debug namespaces are in place before any other plugin starts, and names any plugin that still loaded before it.');
+            f.createEl('br');
+            f.appendText('Turning it off leaves the order as it is.');
+            f.createEl('br');
+            f.appendText('⚠️ The new order applies from the next start of the app.');
+          }),
+          name: 'Load first',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldLoadFirst', valueComponent: toggle });
             });
           }
         })

@@ -51,6 +51,8 @@ export class PluginSettings {
   public shouldIncludeInternalStackFrames = false;
   public shouldIncludeLongStackTraces = true;
   public shouldIncludeTimedOutTasksDetails = true;
+  // Off by default: it moves this plugin first in `community-plugins.json`, a change the user opts into.
+  public shouldLoadFirst = false;
   // Off by default: measuring keeps this plugin first in `community-plugins.json`, a change the user opts into.
   public shouldMeasurePluginLoadTimes = false;
   public shouldMonitorMemory = false;

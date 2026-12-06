@@ -444,6 +444,19 @@ describe('PluginSettingsTab', () => {
     });
   });
 
+  describe('Load order group', () => {
+    it('should store the Load first switch', async () => {
+      const { pluginSettingsComponent, tab } = createPluginSettingsTab();
+      const toggles = renderGroupToggles(tab, getGroup(tab, 'Load order'));
+      const setPropertySpy = vi.spyOn(pluginSettingsComponent, 'setProperty').mockResolvedValue('');
+
+      toggles.get('Load first')?.onClick();
+      await waitForAllAsyncOperations();
+
+      expect(setPropertySpy).toHaveBeenCalledWith('shouldLoadFirst', true);
+    });
+  });
+
   describe('Plugin load delays group', () => {
     it('should disable every row but the switch while the delays are off', () => {
       const { pluginSettingsComponent, tab } = createPluginSettingsTab();
