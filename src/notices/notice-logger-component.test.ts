@@ -13,8 +13,6 @@ import {
   vi
 } from 'vitest';
 
-import type { NoticePrototype } from './notice-logger-component.ts';
-
 import {
   formatNoticeTime,
   NoticeLoggerComponent,
@@ -50,7 +48,7 @@ class FakeNotice {
 
 function createComponent(): NoticeLoggerComponent {
   const component = new NoticeLoggerComponent({
-    noticePrototype: castTo<NoticePrototype>(FakeNotice.prototype)
+    noticePrototype: castTo<Notice>(FakeNotice.prototype)
   });
   component.load();
   return component;

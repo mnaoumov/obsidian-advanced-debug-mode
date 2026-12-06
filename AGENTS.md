@@ -154,7 +154,7 @@ Until 1.11.3 the async capture used `async_hooks.createHook`, and while it was o
 
 ### Notices are logged from `Notice.prototype.setAutoHide`, not a replaced constructor
 
-- **Obsidian's `Notice` constructor writes the text into `messageEl` and then calls `this.setAutoHide(duration)`** (read in 1.15.1's `app.js`). Patching that prototype method sees every notice: Obsidian's own code constructs its internal class directly, so replacing `obsidian.Notice` would only catch plugins that read it after the patch. `setAutoHide` is not in `obsidian.d.ts`, hence the local `NoticePrototype` type.
+- **Obsidian's `Notice` constructor writes the text into `messageEl` and then calls `this.setAutoHide(duration)`** (read in 1.15.1's `app.js`). Patching that prototype method sees every notice: Obsidian's own code constructs its internal class directly, so replacing `obsidian.Notice` would only catch plugins that read it after the patch. `setAutoHide` is not in `obsidian.d.ts`; its type comes from `obsidian-typings` (`Notice.setAutoHide`), so the component takes `Notice.prototype` with no local type or cast.
 - **Only the first `setAutoHide` per notice is logged** (a `WeakSet`), because a mouse leave calls it again. `setMessage` is public and logs every change.
 - **It logs synchronously, unlike the `Notice logger` plugin it was ported from**, which watched the body with a `MutationObserver`. So the line sits beside the console messages around it, and the logger stack trace names the caller.
 - The text goes in as a `%s` argument, never into the format string, so a `%` in a notice is not read as a placeholder.

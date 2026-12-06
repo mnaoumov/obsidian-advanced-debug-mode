@@ -9,20 +9,16 @@ import { getDebugger } from '@mnaoumov/typescript-lib/debug';
  */
 export const NOTICES_DEBUG_NAMESPACE = 'advanced-debug-mode:notices';
 
-/**
- * The part of Obsidian's `Notice` prototype this component patches.
- *
- * `setAutoHide` is not in `obsidian.d.ts`. It is patched because Obsidian's `Notice` constructor calls
- * `this.setAutoHide(duration)` once, right after it creates `messageEl` with the text (read in 1.15.1's `app.js`). So
- * a patch on the prototype sees every notice, Obsidian's own as well as every plugin's, while a replaced `Notice`
- * constructor would only see the plugins that read `obsidian.Notice` after the patch.
- */
-export interface NoticePrototype extends Notice {
-  readonly setAutoHide: (duration: number) => this;
-}
-
 interface NoticeLoggerComponentConstructorParams {
-  readonly noticePrototype: NoticePrototype;
+  /**
+   * Obsidian's `Notice.prototype`.
+   *
+   * Its `setAutoHide` (declared by `obsidian-typings`, not by `obsidian.d.ts`) is patched because Obsidian's `Notice`
+   * constructor calls `this.setAutoHide(duration)` once, right after it creates `messageEl` with the text (read in
+   * 1.15.1's `app.js`). So a patch on the prototype sees every notice, Obsidian's own as well as every plugin's, while a
+   * replaced `Notice` constructor would only see the plugins that read `obsidian.Notice` after the patch.
+   */
+  readonly noticePrototype: Notice;
 }
 
 /**
@@ -34,7 +30,7 @@ interface NoticeLoggerComponentConstructorParams {
  */
 export class NoticeLoggerComponent extends MonkeyAroundComponent {
   private readonly loggedNotices = new WeakSet<Notice>();
-  private readonly noticePrototype: NoticePrototype;
+  private readonly noticePrototype: Notice;
 
   public constructor(params: NoticeLoggerComponentConstructorParams) {
     super();
