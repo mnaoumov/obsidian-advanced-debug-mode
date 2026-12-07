@@ -86,7 +86,7 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
   - `memory/memory-commands.ts` — `Take heap snapshot now`, `Show memory history` and `Force garbage collection` (offered only with `--js-flags=--expose-gc`)
   - `styles/` — `main.scss` (plugin styles) and `scss.d.ts` (`SCSS` module type declaration)
 - **`scripts/ignore-list-sources.ts`** — plugin-specific native wrapper patterns passed to the toolkit's `ignoreListSources` option by `build.ts` and `dev.ts`; shared debug and monkey-around patterns come from the toolkit.
-- **`scripts/build.ts` turns the toolkit's mobile-load check off** (`shouldCheckMobileLoad: false`) for now, because that check is wrong here. Its sandbox `window` is a plain object with no `EventTarget` methods, and bundled `eruda` calls `window.addEventListener` at load. A phone's `window` has that method, and the plugin starts `eruda` at load on mobile. Turn the check back on once a toolkit release fixes the sandbox.
+- **The production build runs the toolkit's mobile-load check, which needs `@mnaoumov/obsidian-dev-toolkit` 14.1.0 or later.** Bundled `eruda` runs browser code at load: it calls `window.addEventListener`, and its browser test reads `typeof document == "object"` and `document.nodeType === 9`. Before 14.1.0 the check's sandbox `window` had no `EventTarget` methods and its `document` was a callable stand-in, so the build failed there although the plugin loads on a phone, and `scripts/build.ts` turned the check off.
 - **`main` field** points to `src/main.ts` (Obsidian plugin source entry; built artifact is `dist/build/main.js`, not published to `npm`).
 
 ### Node.js built-ins are loaded only in the facade, behind `Platform.isDesktop`
