@@ -32,6 +32,7 @@ import {
   captureObsidianScreenshot,
   evalInObsidian,
   labelScreenshot,
+  paintOutStatusBar,
   raiseSoftKeyboard,
   readPngDimensions,
   resolveEmulatorDeviceId,
@@ -79,6 +80,13 @@ const IMAGES_DIRECTORY = join(process.cwd(), 'images', 'screenshots');
  * machine, and the shared AVD the cross-platform suites drive is a different size.
  */
 const AVD_NAME = 'obsidian_screenshots';
+
+/**
+ * The status bar's height on the `obsidian_screenshots` AVD, in framebuffer pixels: 24dp at density 320,
+ * measured on this suite's own device frames. The harness refuses to paint a band whose bottom row is not one
+ * flat color, so a stale number fails the capture rather than painting over the app.
+ */
+const STATUS_BAR_HEIGHT_IN_PIXELS = 48;
 
 /**
  * Obsidian's command palette input, as {@link openCommandPalette} finds it.
@@ -658,8 +666,9 @@ async function shoot(index: number, caption: string): Promise<void> {
  * and puts the setting back exactly; and a WebView will not ask for an IME on programmatic focus alone,
  * so `raiseSoftKeyboard` lands a real touch on the field and proves geometrically that it lifted.
  *
- * The trade, which applies only to the shots that switch: a device capture is **not** byte-reproducible,
- * because the status-bar clock and the battery indicator are in it.
+ * A device capture carries the status bar, whose clock, battery and radio icons change on every run, so the
+ * band is painted out with `paintOutStatusBar` before the frame is captioned, which keeps the frame
+ * byte-reproducible.
  *
  * @param index - The 1-based listing position.
  * @param caption - The caption drawn across the bottom of the frame.
@@ -679,7 +688,7 @@ async function shootWithSoftKeyboard(index: number, caption: string, inputSelect
     deviceId
   });
 
-  await writeFrame(index, caption, captured);
+  await writeFrame(index, caption, await paintOutStatusBar(captured, { heightInPixels: STATUS_BAR_HEIGHT_IN_PIXELS }));
 }
 
 function vaultPath(): string {
