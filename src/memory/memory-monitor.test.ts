@@ -157,13 +157,13 @@ describe('MemoryHistory', () => {
 
 describe('getExposedGc', () => {
   afterEach(() => {
-    Reflect.deleteProperty(window, 'gc');
+    vi.unstubAllGlobals();
   });
 
   it('should return the global gc only when it is a function', () => {
     expect(getExposedGc()).toBeNull();
     const gc = vi.fn();
-    Reflect.set(window, 'gc', gc);
+    vi.stubGlobal('gc', gc);
     expect(getExposedGc()).toBe(gc);
   });
 });

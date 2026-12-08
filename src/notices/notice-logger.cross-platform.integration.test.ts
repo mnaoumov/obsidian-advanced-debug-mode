@@ -27,6 +27,11 @@ const TIME_PATTERN = String.raw`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}`;
 // The unit tests drive a fake shaped like Obsidian's `Notice`. Only the real class proves that its constructor still
 // calls `setAutoHide` after it writes the text, which is the seam the patch relies on to see every notice, and only the
 // real app names its scripts the way the source detection reads them.
+// The repo namespace as these tests use it: probes keep their values in its `testFixtures` record.
+interface TestFixturesNamespace {
+  readonly testFixtures?: Record<string, unknown>;
+}
+
 describe('Notice logging', () => {
   it('should log each notice and message change with its source, through the notices namespace, only while it is on', async () => {
     const result = await evalInObsidian({
@@ -34,7 +39,11 @@ describe('Notice logging', () => {
         const NAMESPACE = 'advanced-debug-mode:notices';
         const probeId = 'advanced-debug-mode-notice-source-probe';
         const failingProbeId = 'advanced-debug-mode-notice-source-failing-probe';
-        const probeShowNoticeKey = '__advancedDebugModeNoticeSourceProbeShowNotice';
+        const probeShowNoticeKey = 'noticeSourceProbeShowNotice';
+        // Test probes live in the repo namespace's `testFixtures` record, never as top-level globals (G253).
+        function getTestFixtures(): Record<string, unknown> {
+          return (Reflect.get(window, '__advancedDebugMode') as TestFixturesNamespace | undefined)?.testFixtures ?? {};
+        }
         const originalNamespaces = window.DEBUG.get();
         // Reached through `Reflect` because the shared lint config allows only `console.warn` and `console.error`.
         const originalDebug: unknown = Reflect.get(console, 'debug');
@@ -76,7 +85,7 @@ module.exports = class extends Plugin { onload() { ${onloadBody} } };`
           );
         }
 
-        await writeProbe(probeId, `window['${probeShowNoticeKey}'] = (text) => new Notice(text);`);
+        await writeProbe(probeId, `((window.__advancedDebugMode ??= {}).testFixtures ??= {})['${probeShowNoticeKey}'] = (text) => new Notice(text);`);
         await writeProbe(failingProbeId, 'throw new Error(\'Notice source probe failure\');');
         await app.plugins.loadManifests();
         await app.plugins.enablePlugin(probeId);
@@ -99,7 +108,7 @@ module.exports = class extends Plugin { onload() { ${onloadBody} } };`
           }
 
           // A notice another plugin shows.
-          const showProbeNotice = Reflect.get(window, probeShowNoticeKey) as (text: string) => Notice;
+          const showProbeNotice = getTestFixtures()[probeShowNoticeKey] as (text: string) => Notice;
           const probeNotice = showProbeNotice('Notice source probe');
 
           // A notice Obsidian's own code shows: its "Failed to load plugin" notice. Obsidian also logs the failure.
@@ -127,7 +136,7 @@ module.exports = class extends Plugin { onload() { ${onloadBody} } };`
           Reflect.set(console, 'debug', originalDebug);
           Reflect.set(console, 'error', originalError);
           window.DEBUG.set(originalNamespaces);
-          Reflect.deleteProperty(window, probeShowNoticeKey);
+          Reflect.deleteProperty(getTestFixtures(), probeShowNoticeKey);
           for (const id of [probeId, failingProbeId]) {
             await app.plugins.disablePlugin(id);
             await app.vault.adapter.rmdir(`${app.vault.configDir}/plugins/${id}`, true);

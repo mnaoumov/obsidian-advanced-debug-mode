@@ -18,6 +18,11 @@ const PROBE_DELAY_IN_MILLISECONDS = 600;
 // What only the real app can show: that a patch on `app.plugins.loadPlugin` really sits on the path Obsidian takes to
 // enable a plugin, so a real plugin's load takes the configured time longer, and that the plugin moves itself first in
 // the load order Obsidian saves.
+// The repo namespace as these tests use it: probes keep their values in its `testFixtures` record.
+interface TestFixturesNamespace {
+  readonly testFixtures?: Record<string, unknown>;
+}
+
 describe('Plugin load delays', () => {
   it('should delay the loading of a plugin enabled while the delays are on', async () => {
     const result = await evalInObsidian({
@@ -25,7 +30,11 @@ describe('Plugin load delays', () => {
         const pluginId = 'advanced-debug-mode';
         const probeId = 'advanced-debug-mode-load-delay-probe';
         const probeDirectory = `${app.vault.configDir}/plugins/${probeId}`;
-        const probeLoadedKey = '__advancedDebugModeLoadDelayProbeLoaded';
+        const probeLoadedKey = 'loadDelayProbeLoaded';
+        // Test probes live in the repo namespace's `testFixtures` record, never as top-level globals (G253).
+        function getTestFixtures(): Record<string, unknown> {
+          return (Reflect.get(window, '__advancedDebugMode') as TestFixturesNamespace | undefined)?.testFixtures ?? {};
+        }
         const probeDelayInMilliseconds = 600;
 
         await app.vault.adapter.mkdir(probeDirectory);
@@ -43,7 +52,7 @@ describe('Plugin load delays', () => {
         await app.vault.adapter.write(
           `${probeDirectory}/main.js`,
           `const { Plugin } = require('obsidian');
-module.exports = class extends Plugin { onload() { window['${probeLoadedKey}'] = true; } };`
+module.exports = class extends Plugin { onload() { ((window.__advancedDebugMode ??= {}).testFixtures ??= {})['${probeLoadedKey}'] = true; } };`
         );
         await app.plugins.loadManifests();
 
@@ -64,14 +73,14 @@ module.exports = class extends Plugin { onload() { window['${probeLoadedKey}'] =
             elapsedWithDelayInMilliseconds,
             elapsedWithoutDelayInMilliseconds,
             firstEnabledPluginId: app.plugins.enabledPlugins.values().next().value,
-            isProbeLoaded: Reflect.get(window, probeLoadedKey) === true,
+            isProbeLoaded: getTestFixtures()[probeLoadedKey] === true,
             noticeTexts
           };
         } finally {
           await app.plugins.disablePlugin(probeId);
           await app.vault.adapter.rmdir(probeDirectory, true);
           await app.plugins.loadManifests();
-          Reflect.deleteProperty(window, probeLoadedKey);
+          Reflect.deleteProperty(getTestFixtures(), probeLoadedKey);
           await app.plugins.getPlugin(pluginId)?.saveData({});
           await app.plugins.disablePlugin(pluginId);
           await app.plugins.enablePlugin(pluginId);
@@ -79,7 +88,7 @@ module.exports = class extends Plugin { onload() { window['${probeLoadedKey}'] =
 
         async function measureProbeLoad(): Promise<number> {
           await app.plugins.disablePlugin(probeId);
-          Reflect.deleteProperty(window, probeLoadedKey);
+          Reflect.deleteProperty(getTestFixtures(), probeLoadedKey);
           const start = performance.now();
           await app.plugins.enablePlugin(probeId);
           const elapsed = performance.now() - start;

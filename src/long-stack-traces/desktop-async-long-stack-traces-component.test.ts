@@ -325,12 +325,12 @@ describe('AsyncLongStackTracesComponent', () => {
     const componentAny = castTo<AsyncComponentPrivateMembers>(ComponentEx);
     const promise = createDistinctPromise();
 
-    Object.defineProperty(window, COMMAND_LINE_API_PROPERTY_NAME, { configurable: true, value: undefined });
+    vi.stubGlobal(COMMAND_LINE_API_PROPERTY_NAME, undefined);
     try {
       componentAny.promiseHookBefore(promise);
       componentAny.promiseHookInit(promise, undefined);
     } finally {
-      Reflect.deleteProperty(window, COMMAND_LINE_API_PROPERTY_NAME);
+      vi.unstubAllGlobals();
     }
 
     expect(componentAny.executingPromises).toHaveLength(0);
