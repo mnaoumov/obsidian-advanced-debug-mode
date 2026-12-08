@@ -221,10 +221,16 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
   private async measureLoad(pluginId: string, fallback: () => Promise<Plugin>): Promise<Plugin> {
     const isStartup = !this.app.workspace.layoutReady;
     const start = this.now();
+    let evaluationTimeInMilliseconds: null | number = null;
+    const removeRegistrationTrap = this.trapRegistration(pluginId, () => {
+      evaluationTimeInMilliseconds = this.now() - start;
+    });
     try {
       return await fallback();
     } finally {
+      removeRegistrationTrap();
       this.pluginLoadTimes.record({
+        evaluationTimeInMilliseconds,
         isStartup,
         loadTimeInMilliseconds: this.now() - start,
         pluginId,
@@ -293,6 +299,37 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
         });
       });
     }));
+  }
+
+  /**
+   * Obsidian's `loadPlugin` reads and evaluates `main.js`, constructs the plugin, and then sets
+   * `app.plugins.plugins[<id>]` right before it awaits `plugin.load()`. A one-shot accessor on that key marks the end of
+   * the evaluation, and turns itself back into a plain data property on the set. It is not enumerable, so code that lists
+   * the loaded plugins meanwhile does not see it, and its getter returns `undefined`, as the missing key did.
+   */
+  private trapRegistration(pluginId: string, onRegistered: () => void): () => void {
+    // `loadPlugin` reaches the measurement only for a plugin that is not registered yet, so the key is free.
+    const { plugins } = this.app.plugins;
+    let isTrapped = true;
+    Object.defineProperty(plugins, pluginId, {
+      configurable: true,
+      enumerable: false,
+      get: (): undefined => undefined,
+      set: (plugin: Plugin): void => {
+        isTrapped = false;
+        onRegistered();
+        Object.defineProperty(plugins, pluginId, { configurable: true, enumerable: true, value: plugin, writable: true });
+      }
+    });
+    return (): void => {
+      if (!isTrapped) {
+        return;
+      }
+
+      isTrapped = false;
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- The key is the trap this method put there.
+      delete plugins[pluginId];
+    };
   }
 }
 

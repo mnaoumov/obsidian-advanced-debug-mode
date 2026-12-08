@@ -7,7 +7,10 @@ import {
 } from 'vitest';
 
 import type { PluginLoadTimesComponent } from './plugin-load-times-component.ts';
-import type { StartupReport } from './plugin-load-times.ts';
+import type {
+  PluginLoadTimeStatistics,
+  StartupReport
+} from './plugin-load-times.ts';
 
 import { PluginLoadTimesModal } from './plugin-load-times-modal.ts';
 import { PluginLoadTimes } from './plugin-load-times.ts';
@@ -16,6 +19,7 @@ interface OpenModalOptions {
   readonly historyFilePath?: null | string;
   readonly pluginLoadTimes?: PluginLoadTimes;
   readonly report?: null | StartupReport;
+  readonly statistics?: null | PluginLoadTimeStatistics[];
 }
 
 const REPORT: StartupReport = {
@@ -24,8 +28,24 @@ const REPORT: StartupReport = {
   obsidianVersion: '1.15.1',
   platform: 'windows',
   plugins: [
-    { id: 'beta', loadTimeInMilliseconds: 30, name: 'Beta', version: '2.0.0' },
-    { id: 'alpha', loadTimeInMilliseconds: 10, name: 'Alpha', version: '1.0.0' }
+    {
+      evaluationTimeInMilliseconds: 12,
+      id: 'beta',
+      loadTimeInMilliseconds: 30,
+      mainJsSizeInBytes: 2048,
+      name: 'Beta',
+      onloadTimeInMilliseconds: 18,
+      version: '2.0.0'
+    },
+    {
+      evaluationTimeInMilliseconds: null,
+      id: 'alpha',
+      loadTimeInMilliseconds: 10,
+      mainJsSizeInBytes: null,
+      name: 'Alpha',
+      onloadTimeInMilliseconds: null,
+      version: '1.0.0'
+    }
   ],
   pluginsNotMeasured: [],
   pluginsTotalInMilliseconds: 40,
@@ -45,6 +65,7 @@ function openModal(options: OpenModalOptions = {}): PluginLoadTimesModal {
       getHistoryFilePath: () => options.historyFilePath === undefined ? '/tmp/startup-history.jsonl' : options.historyFilePath,
       getLatestStartupReport: () => options.report === undefined ? REPORT : options.report,
       getPluginLoadTimes: () => options.pluginLoadTimes ?? new PluginLoadTimes(),
+      getPluginLoadTimeStatistics: () => options.statistics === undefined ? null : options.statistics,
       getPluginName: (pluginId: string) => pluginId.toUpperCase()
     })
   });
@@ -60,9 +81,11 @@ describe('PluginLoadTimesModal', () => {
     expect(text).toContain('layout ready after 1234 ms, 2 plugins loaded in 40 ms.');
     expect(text).toContain('/tmp/startup-history.jsonl');
     expect(text).not.toContain('plugin load delays added');
+    expect(text).toContain('Evaluation is reading and running main.js');
+    expect(text).not.toContain('Over the recorded startups');
     expect(getRows(modal)).toEqual([
-      ['Beta', '2.0.0', '30 ms', '75%'],
-      ['Alpha', '1.0.0', '10 ms', '25%']
+      ['Beta', '2.0.0', '2 KB', '12 ms', '18 ms', '30 ms', '75%'],
+      ['Alpha', '1.0.0', '', '', '', '10 ms', '25%']
     ]);
   });
 
@@ -92,15 +115,40 @@ describe('PluginLoadTimesModal', () => {
 
   it('should list the plugins loaded since the startup, newest first', () => {
     const pluginLoadTimes = new PluginLoadTimes();
-    pluginLoadTimes.record({ isStartup: true, loadTimeInMilliseconds: 5, pluginId: 'startup', timestamp: 0 });
-    pluginLoadTimes.record({ isStartup: false, loadTimeInMilliseconds: 12, pluginId: 'first', timestamp: 0 });
-    pluginLoadTimes.record({ isStartup: false, loadTimeInMilliseconds: 34, pluginId: 'second', timestamp: 0 });
+    pluginLoadTimes.record({ evaluationTimeInMilliseconds: null, isStartup: true, loadTimeInMilliseconds: 5, pluginId: 'startup', timestamp: 0 });
+    pluginLoadTimes.record({ evaluationTimeInMilliseconds: null, isStartup: false, loadTimeInMilliseconds: 12, pluginId: 'first', timestamp: 0 });
+    pluginLoadTimes.record({ evaluationTimeInMilliseconds: 4, isStartup: false, loadTimeInMilliseconds: 34, pluginId: 'second', timestamp: 0 });
     const modal = openModal({ pluginLoadTimes });
 
     expect(modal.contentEl.textContent).toContain('Loaded since the startup');
     expect(getRows(modal, 1).map((row) => row.slice(1))).toEqual([
-      ['SECOND', '34 ms'],
-      ['FIRST', '12 ms']
+      ['SECOND', '4 ms', '30 ms', '34 ms'],
+      ['FIRST', '', '', '12 ms']
     ]);
+  });
+
+  it('should list min, median and max per plugin over the recorded startups', () => {
+    const modal = openModal({
+      statistics: [
+        {
+          evaluationTimes: { count: 2, max: 100, median: 90, min: 80 },
+          id: 'linter',
+          loadTimes: { count: 3, max: 2900, median: 200, min: 180 },
+          onloadTimes: { count: 2, max: 2800, median: 1460, min: 120 }
+        },
+        { evaluationTimes: null, id: 'old', loadTimes: { count: 1, max: 10, median: 10, min: 10 }, onloadTimes: null }
+      ]
+    });
+
+    expect(modal.contentEl.textContent).toContain('Over the recorded startups');
+    expect(getRows(modal, 1)).toEqual([
+      ['LINTER', '3', '180 ms', '200 ms', '2900 ms', '90 ms', '1460 ms'],
+      ['OLD', '1', '10 ms', '10 ms', '10 ms', '', '']
+    ]);
+  });
+
+  it('should leave the statistics out when the history is empty', () => {
+    const modal = openModal({ statistics: [] });
+    expect(modal.contentEl.textContent).not.toContain('Over the recorded startups');
   });
 });
