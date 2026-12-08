@@ -7,6 +7,7 @@ import type {
 import type { Mock } from 'vitest';
 
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { waitForAllAsyncOperations } from '@mnaoumov/typescript-test-toolkit/async-operation-tracking';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import {
   mkdtempSync,
@@ -46,7 +47,7 @@ vi.mock('./plugin-load-times-modal.ts', () => ({
 interface Context {
   readonly component: PluginLoadTimesComponent;
   readonly pluginLoadTimes: PluginLoadTimes;
-  readonly runLayoutReady: () => void;
+  readonly runLayoutReady: () => Promise<void>;
   readonly showNotice: Mock<PluginNoticeComponent['showNotice']>;
 }
 
@@ -55,10 +56,15 @@ interface CreateContextOptions {
   readonly isLayoutReady?: boolean;
   readonly settings?: Record<string, unknown>;
   readonly shouldUseDefaultClock?: boolean;
+  readonly stat?: (path: string) => Promise<null | TestStat>;
 }
 
 interface RecordingWriter extends StartupHistoryWriter {
   readonly lines: string[];
+}
+
+interface TestStat {
+  readonly size: number;
 }
 
 async function createContext(options: CreateContextOptions = {}): Promise<Context> {
@@ -67,13 +73,17 @@ async function createContext(options: CreateContextOptions = {}): Promise<Contex
     plugins: {
       enabledPlugins: new Set(['alpha', 'beta', 'early', OWN_ID]),
       manifests: {
-        alpha: createManifest('alpha', 'Alpha'),
+        // eslint-disable-next-line unicorn/name-replacements -- Obsidian's `PluginManifest.dir`.
+        alpha: { ...createManifest('alpha', 'Alpha'), dir: '.obsidian/plugins/alpha' },
         beta: createManifest('beta', 'Beta'),
         early: createManifest('early', 'Early')
       },
       plugins: { early: {}, [OWN_ID]: {} }
     },
-    vault: { getName: (): string => 'Test vault' },
+    vault: {
+      adapter: { stat: options.stat ?? ((path: string): Promise<null | TestStat> => Promise.resolve(path === '.obsidian/plugins/alpha/main.js' ? { size: 2048 } : null)) },
+      getName: (): string => 'Test vault'
+    },
     workspace: {
       layoutReady: options.isLayoutReady ?? false,
       onLayoutReady: (callback: () => void): void => {
@@ -107,10 +117,11 @@ async function createContext(options: CreateContextOptions = {}): Promise<Contex
   return {
     component,
     pluginLoadTimes,
-    runLayoutReady: (): void => {
+    runLayoutReady: async (): Promise<void> => {
       for (const callback of layoutReadyCallbacks) {
         callback();
       }
+      await waitForAllAsyncOperations();
     },
     showNotice
   };
@@ -127,7 +138,8 @@ function createWriter(): RecordingWriter {
       lines.push(line);
     },
     getFilePath: (): string => '/diagnostics/startup-history.jsonl',
-    lines
+    lines,
+    read: (): string => lines.join('')
   };
 }
 
@@ -136,9 +148,9 @@ function getNotice(showNotice: Context['showNotice']): DocumentFragment {
 }
 
 function recordStartup(pluginLoadTimes: PluginLoadTimes): void {
-  pluginLoadTimes.record({ isStartup: true, loadTimeInMilliseconds: 10, pluginId: 'alpha', timestamp: 0 });
-  pluginLoadTimes.record({ isStartup: true, loadTimeInMilliseconds: 30, pluginId: 'beta', timestamp: 0 });
-  pluginLoadTimes.record({ isStartup: false, loadTimeInMilliseconds: 99, pluginId: 'later', timestamp: 0 });
+  pluginLoadTimes.record({ evaluationTimeInMilliseconds: 4, isStartup: true, loadTimeInMilliseconds: 10, pluginId: 'alpha', timestamp: 0 });
+  pluginLoadTimes.record({ evaluationTimeInMilliseconds: null, isStartup: true, loadTimeInMilliseconds: 30, pluginId: 'beta', timestamp: 0 });
+  pluginLoadTimes.record({ evaluationTimeInMilliseconds: null, isStartup: false, loadTimeInMilliseconds: 99, pluginId: 'later', timestamp: 0 });
   pluginLoadTimes.addAppliedStartupDelay(100);
 }
 
@@ -160,7 +172,7 @@ describe('PluginLoadTimesComponent', () => {
     recordStartup(pluginLoadTimes);
 
     expect(component.getLatestStartupReport()).toBeNull();
-    runLayoutReady();
+    await runLayoutReady();
 
     const report = component.getLatestStartupReport();
     expect(report?.plugins.map((plugin) => plugin.name)).toEqual(['Beta', 'Alpha']);
@@ -168,10 +180,13 @@ describe('PluginLoadTimesComponent', () => {
     expect(report?.timeToLayoutReadyInMilliseconds).toBe(LAYOUT_READY_MS);
     expect(report?.appliedDelayInMilliseconds).toBe(100);
     expect(report?.enabledPluginCount).toBe(4);
+    expect(report?.plugins.map((plugin) => plugin.mainJsSizeInBytes)).toEqual([null, 2048]);
+    expect(report?.plugins[1]).toMatchObject({ evaluationTimeInMilliseconds: 4, onloadTimeInMilliseconds: 6 });
 
     expect(writer.lines).toHaveLength(1);
     expect(JSON.parse(writer.lines[0] ?? '')).toMatchObject({ pluginsTotalInMilliseconds: 40, timeToLayoutReadyInMilliseconds: LAYOUT_READY_MS });
     expect(component.getHistoryFilePath()).toBe('/diagnostics/startup-history.jsonl');
+    expect(component.getPluginLoadTimeStatistics()?.map((plugin) => [plugin.id, plugin.loadTimes.median])).toEqual([['beta', 30], ['alpha', 10]]);
 
     const notice = getNotice(showNotice);
     expect(notice.textContent).toBe('Layout ready after 2500 ms; 2 plugins loaded in 40 ms.Slowest: Beta (30 ms), Alpha (10 ms).Show all');
@@ -181,22 +196,22 @@ describe('PluginLoadTimesComponent', () => {
 
   it('should leave the slowest line out when no plugin was measured', async () => {
     const { runLayoutReady, showNotice } = await createContext({ historyWriter: null });
-    runLayoutReady();
+    await runLayoutReady();
     expect(getNotice(showNotice).textContent).toBe('Layout ready after 2500 ms; 0 plugins loaded in 0 ms.Show all');
   });
 
   it('should report nothing while off, after layout ready, or once unloaded', async () => {
     const off = await createContext({ historyWriter: null, settings: {} });
-    off.runLayoutReady();
+    await off.runLayoutReady();
     expect(off.showNotice).not.toHaveBeenCalled();
 
     const late = await createContext({ historyWriter: null, isLayoutReady: true });
-    late.runLayoutReady();
+    await late.runLayoutReady();
     expect(late.showNotice).not.toHaveBeenCalled();
 
     const unloaded = await createContext({ historyWriter: null });
     unloaded.component.unload();
-    unloaded.runLayoutReady();
+    await unloaded.runLayoutReady();
     expect(unloaded.showNotice).not.toHaveBeenCalled();
     expect(unloaded.component.getLatestStartupReport()).toBeNull();
   });
@@ -209,11 +224,12 @@ describe('PluginLoadTimesComponent', () => {
         append(): void {
           throw new Error('disk full');
         },
-        getFilePath: writer.getFilePath
+        getFilePath: writer.getFilePath,
+        read: writer.read
       }
     });
 
-    runLayoutReady();
+    await runLayoutReady();
     expect(consoleError).toHaveBeenCalledWith('Could not write the startup history', expect.objectContaining({ filePath: '/diagnostics/startup-history.jsonl' }));
     expect(showNotice).toHaveBeenCalledOnce();
     consoleError.mockRestore();
@@ -226,9 +242,10 @@ describe('PluginLoadTimesComponent', () => {
       const diagnosticsFolder = join(folder, 'nested');
       const first = await createContext({ settings: { memoryDiagnosticsFolder: diagnosticsFolder, shouldMeasurePluginLoadTimes: true } });
       recordStartup(first.pluginLoadTimes);
-      first.runLayoutReady();
+      expect(first.component.getPluginLoadTimeStatistics()).toEqual([]);
+      await first.runLayoutReady();
       const second = await createContext({ settings: { memoryDiagnosticsFolder: diagnosticsFolder, shouldMeasurePluginLoadTimes: true } });
-      second.runLayoutReady();
+      await second.runLayoutReady();
 
       const filePath = join(diagnosticsFolder, 'startup-history.jsonl');
       expect(first.component.getHistoryFilePath()).toBe(filePath);
@@ -237,6 +254,7 @@ describe('PluginLoadTimesComponent', () => {
       expect(lines[2]).toBe('');
       expect(JSON.parse(lines[0] ?? '')).toMatchObject({ pluginsTotalInMilliseconds: 40 });
       expect(JSON.parse(lines[1] ?? '')).toMatchObject({ pluginsTotalInMilliseconds: 0 });
+      expect(second.component.getPluginLoadTimeStatistics()?.map((plugin) => plugin.id)).toEqual(['beta', 'alpha']);
     } finally {
       rmSync(folder, { force: true, recursive: true });
     }
@@ -245,7 +263,7 @@ describe('PluginLoadTimesComponent', () => {
   it('should write no history on mobile', async () => {
     Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: false });
     const { component, runLayoutReady } = await createContext();
-    runLayoutReady();
+    await runLayoutReady();
     expect(component.getHistoryFilePath()).toBeNull();
     expect(component.getLatestStartupReport()).not.toBeNull();
   });
@@ -260,8 +278,8 @@ describe('PluginLoadTimesComponent', () => {
   it('should take the time to layout ready from performance.now() by default', async () => {
     const before = performance.now();
     const { component, pluginLoadTimes, runLayoutReady } = await createContext({ historyWriter: null, shouldUseDefaultClock: true });
-    pluginLoadTimes.record({ isStartup: true, loadTimeInMilliseconds: 1, pluginId: 'no-manifest', timestamp: 0 });
-    runLayoutReady();
+    pluginLoadTimes.record({ evaluationTimeInMilliseconds: null, isStartup: true, loadTimeInMilliseconds: 1, pluginId: 'no-manifest', timestamp: 0 });
+    await runLayoutReady();
     const report = component.getLatestStartupReport();
     expect(report?.timeToLayoutReadyInMilliseconds).toBeGreaterThanOrEqual(before);
     expect(report?.plugins.map((plugin) => plugin.name)).toEqual(['no-manifest']);
@@ -285,7 +303,7 @@ describe('PluginLoadTimesComponent', () => {
           Object.defineProperty(Platform, flag, { configurable: true, value: onFlags.includes(flag) });
         }
         const { component, runLayoutReady } = await createContext({ historyWriter: null });
-        runLayoutReady();
+        await runLayoutReady();
         expect(component.getLatestStartupReport()?.platform).toBe(platform);
       }
     } finally {
@@ -293,6 +311,55 @@ describe('PluginLoadTimesComponent', () => {
         Object.defineProperty(Platform, flag, { configurable: true, value: saved[index] });
       }
     }
+  });
+
+  it('should log a main.js size it cannot read and report the plugin without it', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { component, pluginLoadTimes, runLayoutReady } = await createContext({
+      historyWriter: null,
+      stat: (): Promise<null> => Promise.reject(new Error('gone'))
+    });
+    recordStartup(pluginLoadTimes);
+    await runLayoutReady();
+    expect(consoleError).toHaveBeenCalledWith('Could not read the main.js size', expect.objectContaining({ pluginId: 'alpha' }));
+    expect(component.getLatestStartupReport()?.plugins.map((plugin) => plugin.mainJsSizeInBytes)).toEqual([null, null]);
+    consoleError.mockRestore();
+  });
+
+  it('should report nothing when unloaded while the main.js sizes are read', async () => {
+    let component: null | PluginLoadTimesComponent = null;
+    const context = await createContext({
+      historyWriter: null,
+      stat: (): Promise<null> => {
+        component?.unload();
+        return Promise.resolve(null);
+      }
+    });
+    component = context.component;
+    recordStartup(context.pluginLoadTimes);
+    await context.runLayoutReady();
+    expect(context.showNotice).not.toHaveBeenCalled();
+    expect(context.component.getLatestStartupReport()).toBeNull();
+  });
+
+  it('should give no statistics without a history, and log a history it cannot read', async () => {
+    const mobile = await createContext({ historyWriter: null });
+    expect(mobile.component.getPluginLoadTimeStatistics()).toBeNull();
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const writer = createWriter();
+    const unreadable = await createContext({
+      historyWriter: {
+        append: writer.append,
+        getFilePath: writer.getFilePath,
+        read(): string {
+          throw new Error('locked');
+        }
+      }
+    });
+    expect(unreadable.component.getPluginLoadTimeStatistics()).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith('Could not read the startup history', expect.objectContaining({ filePath: '/diagnostics/startup-history.jsonl' }));
+    consoleError.mockRestore();
   });
 
   it('should open the report modal', async () => {

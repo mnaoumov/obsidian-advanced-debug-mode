@@ -29,7 +29,12 @@
  * SOFTWARE.
  */
 
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+
 export interface PluginLoadTime {
+  // Reading and evaluating `main.js` and constructing the plugin, up to the point Obsidian registers it; `null` when the
+  // load never got there (a missing manifest, a script that throws) or did not go through Obsidian's own load.
+  readonly evaluationTimeInMilliseconds: null | number;
   // Whether the plugin loaded before the layout was ready, that is, as part of the startup.
   readonly isStartup: boolean;
   // Obsidian's own load only: a delay this plugin added before or after it is not part of it.
@@ -37,6 +42,17 @@ export interface PluginLoadTime {
   readonly pluginId: string;
   // `Date.now()` when the load finished.
   readonly timestamp: number;
+}
+
+/**
+ * One plugin's load times over the recorded startups.
+ */
+export interface PluginLoadTimeStatistics {
+  readonly evaluationTimes: null | Statistics;
+  readonly id: string;
+  readonly loadTimes: Statistics;
+  // Over the startups that recorded the split, which those before it did not.
+  readonly onloadTimes: null | Statistics;
 }
 
 export interface StartupReport {
@@ -57,9 +73,17 @@ export interface StartupReport {
   readonly timeToLayoutReadyInMilliseconds: number;
 }
 
+export interface Statistics {
+  readonly count: number;
+  readonly max: number;
+  readonly median: number;
+  readonly min: number;
+}
+
 interface BuildStartupReportParams {
   readonly appliedDelayInMilliseconds: number;
   readonly enabledPluginCount: number;
+  readonly getMainJsSizeInBytes: (pluginId: string) => null | number;
   readonly getManifest: (pluginId: string) => null | PluginManifestInfo;
   readonly loadTimes: readonly PluginLoadTime[];
   readonly obsidianVersion: string;
@@ -69,13 +93,38 @@ interface BuildStartupReportParams {
   readonly timeToLayoutReadyInMilliseconds: number;
 }
 
+interface HistoryLine {
+  readonly plugins?: unknown;
+}
+
+interface HistoryPluginEntry {
+  readonly evaluationTimeInMilliseconds?: null | number;
+  readonly id: string;
+  readonly loadTimeInMilliseconds: number;
+  readonly onloadTimeInMilliseconds?: null | number;
+}
+
 interface PluginManifestInfo {
   readonly name: string;
   readonly version: string;
 }
 
-interface StartupReportPlugin extends StartupReportPluginName {
+interface PluginTimes {
+  readonly evaluation: number[];
+  readonly load: number[];
+  readonly onload: number[];
+}
+
+interface SplitLoadTime {
+  readonly evaluationTimeInMilliseconds: null | number;
+  // `onload` and the plugin's stylesheet: the load time after the evaluation.
+  readonly onloadTimeInMilliseconds: null | number;
+}
+
+interface StartupReportPlugin extends SplitLoadTime, StartupReportPluginName {
   readonly loadTimeInMilliseconds: number;
+  // Evaluation scales with it.
+  readonly mainJsSizeInBytes: null | number;
   readonly version: string;
 }
 
@@ -85,6 +134,8 @@ interface StartupReportPluginName {
 }
 
 const DECIMALS_IN_HISTORY = 1;
+const HALF = 2;
+const KILOBYTE = 1024;
 const PERCENT = 100;
 
 /**
@@ -128,7 +179,9 @@ export function buildStartupReport(params: BuildStartupReportParams): StartupRep
       return {
         id: loadTime.pluginId,
         loadTimeInMilliseconds: loadTime.loadTimeInMilliseconds,
+        mainJsSizeInBytes: params.getMainJsSizeInBytes(loadTime.pluginId),
         name: manifest?.name ?? loadTime.pluginId,
+        ...splitLoadTime(loadTime),
         version: manifest?.version ?? ''
       };
     })
@@ -147,8 +200,25 @@ export function buildStartupReport(params: BuildStartupReportParams): StartupRep
   };
 }
 
+export function formatBytes(bytes: null | number): string {
+  if (bytes === null) {
+    return '';
+  }
+  if (bytes < KILOBYTE) {
+    return `${String(bytes)} B`;
+  }
+  if (bytes < KILOBYTE * KILOBYTE) {
+    return `${(bytes / KILOBYTE).toFixed(0)} KB`;
+  }
+  return `${(bytes / KILOBYTE / KILOBYTE).toFixed(1)} MB`;
+}
+
 export function formatMilliseconds(milliseconds: number): string {
   return `${String(Math.round(milliseconds))} ms`;
+}
+
+export function formatMillisecondsOrEmpty(milliseconds: null | number): string {
+  return milliseconds === null ? '' : formatMilliseconds(milliseconds);
 }
 
 /**
@@ -162,8 +232,11 @@ export function formatStartupHistoryLine(report: StartupReport): string {
       obsidianVersion: report.obsidianVersion,
       platform: report.platform,
       plugins: report.plugins.map((plugin) => ({
+        evaluationTimeInMilliseconds: roundForHistoryOrNull(plugin.evaluationTimeInMilliseconds),
         id: plugin.id,
         loadTimeInMilliseconds: roundForHistory(plugin.loadTimeInMilliseconds),
+        mainJsSizeInBytes: plugin.mainJsSizeInBytes,
+        onloadTimeInMilliseconds: roundForHistoryOrNull(plugin.onloadTimeInMilliseconds),
         version: plugin.version
       })),
       pluginsNotMeasured: report.pluginsNotMeasured.map((plugin) => plugin.id),
@@ -174,10 +247,106 @@ export function formatStartupHistoryLine(report: StartupReport): string {
   }\n`;
 }
 
+/**
+ * Min, median and max per plugin over the startups in the history, slowest median first, so a plugin that is slow on
+ * every startup stands apart from one that was slow once. Lines that do not parse (a line cut short by a crash, a
+ * foreign line) are skipped.
+ */
+export function getPluginLoadTimeStatistics(historyText: string): PluginLoadTimeStatistics[] {
+  const timesByPluginId = new Map<string, PluginTimes>();
+  for (const line of historyText.split('\n')) {
+    for (const plugin of parseHistoryPlugins(line)) {
+      let times = timesByPluginId.get(plugin.id);
+      if (!times) {
+        times = { evaluation: [], load: [], onload: [] };
+        timesByPluginId.set(plugin.id, times);
+      }
+      times.load.push(plugin.loadTimeInMilliseconds);
+      if (!(typeof plugin.evaluationTimeInMilliseconds === 'number' && typeof plugin.onloadTimeInMilliseconds === 'number')) {
+        continue;
+      }
+
+      times.evaluation.push(plugin.evaluationTimeInMilliseconds);
+      times.onload.push(plugin.onloadTimeInMilliseconds);
+    }
+  }
+
+  return [...timesByPluginId]
+    .map(([id, times]): PluginLoadTimeStatistics => ({
+      evaluationTimes: getStatistics(times.evaluation),
+      id,
+      // Every plugin in the map has at least one load time.
+      loadTimes: ensureNonNullable(getStatistics(times.load)),
+      onloadTimes: getStatistics(times.onload)
+    }))
+    .sort((a, b) => b.loadTimes.median - a.loadTimes.median || a.id.localeCompare(b.id));
+}
+
 export function getShareInPercent(plugin: StartupReportPlugin, report: StartupReport): number {
   return report.pluginsTotalInMilliseconds > 0 ? plugin.loadTimeInMilliseconds / report.pluginsTotalInMilliseconds * PERCENT : 0;
 }
 
+/**
+ * The evaluation and the onload of one load, both `null` when the evaluation was not seen.
+ */
+export function splitLoadTime(loadTime: PluginLoadTime): SplitLoadTime {
+  if (loadTime.evaluationTimeInMilliseconds === null) {
+    return { evaluationTimeInMilliseconds: null, onloadTimeInMilliseconds: null };
+  }
+  return {
+    evaluationTimeInMilliseconds: loadTime.evaluationTimeInMilliseconds,
+    onloadTimeInMilliseconds: loadTime.loadTimeInMilliseconds - loadTime.evaluationTimeInMilliseconds
+  };
+}
+
+function getStatistics(values: readonly number[]): null | Statistics {
+  if (values.length === 0) {
+    return null;
+  }
+
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / HALF);
+  const upperMiddle = ensureNonNullable(sorted[middle]);
+  const median = sorted.length % HALF === 0 ? (ensureNonNullable(sorted[middle - 1]) + upperMiddle) / HALF : upperMiddle;
+  return {
+    count: sorted.length,
+    max: ensureNonNullable(sorted.at(-1)),
+    median,
+    min: ensureNonNullable(sorted[0])
+  };
+}
+
+function isHistoryPluginEntry(value: unknown): value is HistoryPluginEntry {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const entry = value as Partial<Record<keyof HistoryPluginEntry, unknown>>;
+  return typeof entry.id === 'string' && typeof entry.loadTimeInMilliseconds === 'number';
+}
+
+function parseHistoryPlugins(line: string): HistoryPluginEntry[] {
+  if (line.trim() === '') {
+    return [];
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return [];
+  }
+
+  if (typeof parsed !== 'object' || parsed === null) {
+    return [];
+  }
+  const { plugins } = parsed as HistoryLine;
+  return Array.isArray(plugins) ? plugins.filter(isHistoryPluginEntry) : [];
+}
+
 function roundForHistory(value: number): number {
   return Number(value.toFixed(DECIMALS_IN_HISTORY));
+}
+
+function roundForHistoryOrNull(value: null | number): null | number {
+  return value === null ? null : roundForHistory(value);
 }

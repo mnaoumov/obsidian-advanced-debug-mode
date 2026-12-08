@@ -3,14 +3,17 @@ import type { App } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
+import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import {
   apiVersion,
+  normalizePath,
   Platform
 } from 'obsidian';
 
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import type {
   PluginLoadTimes,
+  PluginLoadTimeStatistics,
   StartupReport
 } from './plugin-load-times.ts';
 
@@ -19,7 +22,8 @@ import { PluginLoadTimesModal } from './plugin-load-times-modal.ts';
 import {
   buildStartupReport,
   formatMilliseconds,
-  formatStartupHistoryLine
+  formatStartupHistoryLine,
+  getPluginLoadTimeStatistics
 } from './plugin-load-times.ts';
 
 /**
@@ -28,6 +32,8 @@ import {
 export interface StartupHistoryWriter {
   readonly append: (line: string) => void;
   readonly getFilePath: () => string;
+  // The whole history, or an empty string when there is none yet.
+  readonly read: () => string;
 }
 
 interface PluginLoadTimesComponentConstructorParams {
@@ -84,6 +90,23 @@ export class PluginLoadTimesComponent extends ComponentEx {
     return this.pluginLoadTimes;
   }
 
+  /**
+   * Min, median and max per plugin over the recorded startups, or `null` where no history is kept (mobile).
+   */
+  public getPluginLoadTimeStatistics(): null | PluginLoadTimeStatistics[] {
+    const historyWriter = this.getHistoryWriter();
+    if (!historyWriter) {
+      return null;
+    }
+
+    try {
+      return getPluginLoadTimeStatistics(historyWriter.read());
+    } catch (error) {
+      console.error('Could not read the startup history', { error, filePath: historyWriter.getFilePath() });
+      return null;
+    }
+  }
+
   public getPluginName(pluginId: string): string {
     return this.app.plugins.manifests[pluginId]?.name ?? pluginId;
   }
@@ -102,7 +125,7 @@ export class PluginLoadTimesComponent extends ComponentEx {
     });
     this.app.workspace.onLayoutReady(() => {
       if (!isUnloaded) {
-        this.reportStartup(pluginIdsNotMeasured);
+        invokeAsyncSafely(() => this.reportStartup(pluginIdsNotMeasured, () => isUnloaded));
       }
     });
   }
@@ -141,7 +164,11 @@ export class PluginLoadTimesComponent extends ComponentEx {
         // Synchronous, like the memory trail: the line is on disk even if the renderer dies right after the startup.
         fs.appendFileSync(getFilePath(), line);
       },
-      getFilePath
+      getFilePath,
+      read(): string {
+        const filePath = getFilePath();
+        return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : '';
+      }
     };
   }
 
@@ -153,18 +180,47 @@ export class PluginLoadTimesComponent extends ComponentEx {
     return this.historyWriter;
   }
 
-  private reportStartup(pluginIdsNotMeasured: readonly string[]): void {
+  private async getMainJsSizes(pluginIds: readonly string[]): Promise<Map<string, number>> {
+    const sizes = new Map<string, number>();
+    for (const pluginId of pluginIds) {
+      const directory = this.app.plugins.manifests[pluginId]?.dir;
+      if (!directory) {
+        continue;
+      }
+      try {
+        const stat = await this.app.vault.adapter.stat(normalizePath(`${directory}/main.js`));
+        if (stat) {
+          sizes.set(pluginId, stat.size);
+        }
+      } catch (error) {
+        console.error('Could not read the main.js size', { error, pluginId });
+      }
+    }
+    return sizes;
+  }
+
+  private async reportStartup(pluginIdsNotMeasured: readonly string[], isUnloaded: () => boolean): Promise<void> {
+    // Read before the first await, so the time to layout ready is not pushed back by the size lookups.
+    const timeToLayoutReadyInMilliseconds = this.now();
+    const timestamp = Date.now();
+    const loadTimes = this.pluginLoadTimes.getStartupLoadTimes();
+    const mainJsSizes = await this.getMainJsSizes([...new Set(loadTimes.map((loadTime) => loadTime.pluginId))]);
+    if (isUnloaded()) {
+      return;
+    }
+
     const { enabledPlugins, manifests } = this.app.plugins;
     const report = buildStartupReport({
       appliedDelayInMilliseconds: this.pluginLoadTimes.getAppliedStartupDelayInMilliseconds(),
       enabledPluginCount: enabledPlugins.size,
+      getMainJsSizeInBytes: (pluginId) => mainJsSizes.get(pluginId) ?? null,
       getManifest: (pluginId) => manifests[pluginId] ?? null,
-      loadTimes: this.pluginLoadTimes.getStartupLoadTimes(),
+      loadTimes,
       obsidianVersion: apiVersion,
       platform: getPlatformName(),
       pluginIdsNotMeasured,
-      timestamp: Date.now(),
-      timeToLayoutReadyInMilliseconds: this.now()
+      timestamp,
+      timeToLayoutReadyInMilliseconds
     });
     this.latestStartupReport = report;
     this.writeHistory(report);

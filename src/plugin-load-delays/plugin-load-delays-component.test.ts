@@ -345,6 +345,42 @@ describe('PluginLoadDelaysComponent', () => {
     ]);
   });
 
+  it('should split the evaluation from the onload where Obsidian registers the plugin', async () => {
+    const EVALUATION_MS = 7;
+    const ONLOAD_MS = 5;
+    vi.useFakeTimers();
+    const { app, loadedPlugin, originalLoadPlugin, pluginLoadTimes } = await createContext({ settings: { shouldMeasurePluginLoadTimes: true } });
+    const keysWhileEvaluating: string[][] = [];
+    const valuesWhileEvaluating: unknown[] = [];
+    originalLoadPlugin.mockImplementationOnce(async (id: string) => {
+      keysWhileEvaluating.push(Object.keys(app.plugins.plugins));
+      valuesWhileEvaluating.push(app.plugins.plugins[id]);
+      vi.advanceTimersByTime(EVALUATION_MS);
+      app.plugins.plugins[id] = loadedPlugin;
+      vi.advanceTimersByTime(ONLOAD_MS);
+      await noopAsync();
+      return loadedPlugin;
+    });
+
+    await app.plugins.loadPlugin('plugin-a');
+
+    expect(keysWhileEvaluating).toEqual([[OWN_ID]]);
+    expect(valuesWhileEvaluating).toEqual([undefined]);
+    expect(Object.getOwnPropertyDescriptor(app.plugins.plugins, 'plugin-a')).toEqual({ configurable: true, enumerable: true, value: loadedPlugin, writable: true });
+    expect(pluginLoadTimes.getStartupLoadTimes()).toEqual([
+      expect.objectContaining({ evaluationTimeInMilliseconds: EVALUATION_MS, loadTimeInMilliseconds: EVALUATION_MS + ONLOAD_MS, pluginId: 'plugin-a' })
+    ]);
+  });
+
+  it('should remove the registration trap from a load that never registers the plugin', async () => {
+    const { app, originalLoadPlugin, pluginLoadTimes } = await createContext({ settings: { shouldMeasurePluginLoadTimes: true } });
+    originalLoadPlugin.mockRejectedValueOnce(new Error('evaluation failed'));
+
+    await expect(app.plugins.loadPlugin('plugin-a')).rejects.toThrow('evaluation failed');
+    expect(Object.hasOwn(app.plugins.plugins, 'plugin-a')).toBe(false);
+    expect(pluginLoadTimes.getStartupLoadTimes()).toEqual([expect.objectContaining({ evaluationTimeInMilliseconds: null, pluginId: 'plugin-a' })]);
+  });
+
   it('should record a load that throws', async () => {
     const { app, originalLoadPlugin, pluginLoadTimes } = await createContext({ settings: { shouldMeasurePluginLoadTimes: true } });
     originalLoadPlugin.mockRejectedValueOnce(new Error('load failed'));

@@ -17,9 +17,11 @@ interface LoadTimeResult {
 // measured time can only reach it if the delay were counted.
 const PROBE_DELAY_IN_MILLISECONDS = 3000;
 const PROBE_ONLOAD_IN_MILLISECONDS = 300;
+const PROBE_EVALUATION_IN_MILLISECONDS = 200;
 
 // What only the real app can show: that the patch on `app.plugins.loadPlugin` times a real plugin's real `onload`, that
-// the delay this plugin adds is not part of that time, and that the command shows it.
+// the delay this plugin adds is not part of that time, that the time splits where Obsidian registers the plugin, between
+// the evaluation of its `main.js` and its `onload`, and that the command shows it.
 describe('Plugin load times', () => {
   it('should measure a plugin enabled while the measurement is on, without the delay added to it', async () => {
     const result = await evalInObsidian({
@@ -27,6 +29,7 @@ describe('Plugin load times', () => {
         // The callback runs in the app, so it cannot read the constants above; keep these in step with them.
         const probeDelayInMilliseconds = 3000;
         const probeOnloadInMilliseconds = 300;
+        const probeEvaluationInMilliseconds = 200;
         const pluginId = 'advanced-debug-mode';
         const probeId = 'advanced-debug-mode-load-time-probe';
         const probeName = 'Load time probe';
@@ -47,6 +50,7 @@ describe('Plugin load times', () => {
         await app.vault.adapter.write(
           `${probeDirectory}/main.js`,
           `const { Plugin } = require('obsidian');
+{ const end = performance.now() + ${String(probeEvaluationInMilliseconds)}; while (performance.now() < end) {} }
 module.exports = class extends Plugin { onload() { const end = performance.now() + ${String(probeOnloadInMilliseconds)}; while (performance.now() < end) {} } };`
         );
         await app.plugins.loadManifests();
@@ -93,13 +97,16 @@ module.exports = class extends Plugin { onload() { const end = performance.now()
 
     expect(result.firstEnabledPluginId).toBe('advanced-debug-mode');
     expect(result.isModalClosed).toBe(true);
-    expect(result.elapsedInMilliseconds).toBeGreaterThanOrEqual(PROBE_DELAY_IN_MILLISECONDS + PROBE_ONLOAD_IN_MILLISECONDS);
+    expect(result.elapsedInMilliseconds).toBeGreaterThanOrEqual(PROBE_DELAY_IN_MILLISECONDS + PROBE_EVALUATION_IN_MILLISECONDS + PROBE_ONLOAD_IN_MILLISECONDS);
     // Enabled after the startup, so the modal has no startup report, only the later load.
     expect(result.modalText).toContain('No startup was measured.');
     expect(result.modalText).toContain('Loaded since the startup');
-    expect(result.probeRow).toHaveLength(3);
-    const measuredInMilliseconds = Number.parseInt(result.probeRow[2] ?? '', 10);
-    expect(measuredInMilliseconds).toBeGreaterThanOrEqual(PROBE_ONLOAD_IN_MILLISECONDS);
+    // Time, plugin, evaluation, onload, load time.
+    expect(result.probeRow).toHaveLength(5);
+    const [evaluationInMilliseconds, onloadInMilliseconds, measuredInMilliseconds] = result.probeRow.slice(2).map((cell) => Number.parseInt(cell, 10));
+    expect(evaluationInMilliseconds).toBeGreaterThanOrEqual(PROBE_EVALUATION_IN_MILLISECONDS);
+    expect(onloadInMilliseconds).toBeGreaterThanOrEqual(PROBE_ONLOAD_IN_MILLISECONDS);
+    expect(measuredInMilliseconds).toBeGreaterThanOrEqual(PROBE_EVALUATION_IN_MILLISECONDS + PROBE_ONLOAD_IN_MILLISECONDS);
     expect(measuredInMilliseconds).toBeLessThan(PROBE_DELAY_IN_MILLISECONDS);
   });
 });

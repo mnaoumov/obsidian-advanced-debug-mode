@@ -68,7 +68,7 @@ More: [Long running tasks](https://mnaoumov.dev/obsidian-advanced-debug-mode/gui
 
 ### Startup and memory
 
-Each plugin's load time is measured at every startup, and other plugins can be made to load slowly on purpose to expose ordering bugs. On desktop, a status bar readout, a trail on disk and an automatic heap snapshot leave evidence for an out-of-memory crash.
+Each plugin's load time is measured at every startup, split into evaluating its `main.js` and running its `onload`, and its minimum, median and maximum over the recorded startups tell a slow plugin from a slow startup. Other plugins can be made to load slowly on purpose to expose ordering bugs. On desktop, a status bar readout, a trail on disk and an automatic heap snapshot leave evidence for an out-of-memory crash.
 
 More: [Plugin load times](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/plugin-load-times/), [Plugin load delays](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/plugin-load-delays/), [Memory troubleshooting](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/memory-troubleshooting/)
 
@@ -92,7 +92,7 @@ More: [Plugin load times](https://mnaoumov.dev/obsidian-advanced-debug-mode/guid
 | [`Logcollector`](https://community.obsidian.md/plugins/logcollector) | `Logstravaganza` fork; external log files; UTC/local timestamps; plain text | Complementary console tooling; changes console output; no log file |
 | [`Logstravaganza`](https://community.obsidian.md/plugins/logstravaganza) | Console calls and uncaught exceptions saved to a vault note | Complementary console tooling; changes console output; no log file |
 | [`Notice logger`](https://community.obsidian.md/plugins/notice-logger) | Every notice logged to the console; optional prefix and timestamp | Complementary console tooling; does not log notices |
-| [`Startup Metrics Logger`](https://community.obsidian.md/plugins/startup-metrics-logger) | Per-plugin startup load times; time to layout ready; JSON, Markdown and JSON-lines history | Covers plugin loading from another side: delays plugin loads to expose ordering bugs; does not measure load times |
+| [`Startup Metrics Logger`](https://community.obsidian.md/plugins/startup-metrics-logger) | Per-plugin startup load times; time to layout ready; JSON, Markdown and JSON-lines history | Ported into this plugin, which adds the evaluation and `onload` split, min, median and max over the startups, and load delays that expose ordering bugs |
 | [`vConsole`](https://community.obsidian.md/plugins/vconsole) | In-page console; network, DOM and storage tools; JavaScript prompt | Alternative mobile DevTools through `eruda`; long stacks, debug namespaces, switches and task timeouts |
 
 Last searched for similar plugins on 2026-11-27.
