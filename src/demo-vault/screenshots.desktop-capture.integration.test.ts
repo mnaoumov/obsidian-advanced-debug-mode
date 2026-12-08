@@ -73,7 +73,7 @@ beforeAll(async () => {
   await applyObsidianTheme({ theme: 'dark', vaultPath: vaultPath() });
 
   await evalInObsidian({
-    async callback({ app, lib: { waitUntil }, notePath }) {
+    async callback({ app, lib: { useVaultConfig, waitUntil }, notePath }) {
       const SETTLE_TIMEOUT_IN_MILLISECONDS = 20_000;
       const SETTLE_DELAY_IN_MILLISECONDS = 1000;
 
@@ -93,7 +93,8 @@ beforeAll(async () => {
       app.workspace.leftSplit.collapse();
       app.workspace.rightSplit.collapse();
 
-      app.vault.setConfig('showInlineTitle', false);
+      // The capture vault is thrown away after the run, so the override is never restored.
+      await useVaultConfig({ values: { showInlineTitle: false } });
       app.updateInlineTitleDisplay();
 
       await sleep(SETTLE_DELAY_IN_MILLISECONDS);

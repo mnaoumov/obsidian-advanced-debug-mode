@@ -368,7 +368,7 @@ describe('DesktopMemoryMonitorComponent', () => {
 
   describe('collectGarbage', () => {
     afterEach(() => {
-      Reflect.deleteProperty(window, 'gc');
+      vi.unstubAllGlobals();
     });
 
     it('should say how to expose gc when it is not exposed', () => {
@@ -381,7 +381,7 @@ describe('DesktopMemoryMonitorComponent', () => {
 
     it('should collect and report the heap before and after', () => {
       const { component, heap, showNotice } = createHarness();
-      Reflect.set(window, 'gc', () => {
+      vi.stubGlobal('gc', () => {
         heap.usedBytes = 512 * BYTES_IN_MEGABYTE;
       });
 

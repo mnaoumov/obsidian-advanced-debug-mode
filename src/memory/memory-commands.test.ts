@@ -38,7 +38,7 @@ function createMemoryMonitor(desktop: MockDesktop | null): MemoryMonitorComponen
 
 describe('memory commands', () => {
   afterEach(() => {
-    Reflect.deleteProperty(window, 'gc');
+    vi.unstubAllGlobals();
   });
 
   it('should take a heap snapshot only on desktop', async () => {
@@ -75,7 +75,7 @@ describe('memory commands', () => {
     expect(command.id).toBe('force-garbage-collection');
     expect(command.checkCallback?.(true)).toBe(false);
 
-    Reflect.set(window, 'gc', vi.fn());
+    vi.stubGlobal('gc', vi.fn());
     expect(command.checkCallback?.(true)).toBe(true);
     command.checkCallback?.(false);
     expect(desktop.collectGarbage).toHaveBeenCalledOnce();
