@@ -1,7 +1,7 @@
 {
   "author": "mnaoumov",
   "authorUrl": "https://github.com/mnaoumov/",
-  "description": "Enhances debugging experience.",
+  "description": "Keeps the whole stack trace of an error thrown across callbacks and await, and adds the debugging tools the app lacks, on desktop and mobile.",
   "fundingUrl": "https://www.buymeacoffee.com/mnaoumov",
   "id": "advanced-debug-mode",
   "isDesktopOnly": false,
