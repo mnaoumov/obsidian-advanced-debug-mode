@@ -2,7 +2,7 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/mnaoumov) [![GitHub release](https://img.shields.io/github/v/release/mnaoumov/obsidian-advanced-debug-mode)](https://github.com/mnaoumov/obsidian-advanced-debug-mode/releases) [![Obsidian downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=%24%5B%27advanced-debug-mode%27%5D.downloads&label=Obsidian%20downloads)](https://community.obsidian.md/plugins/advanced-debug-mode) [![Minimum Obsidian version](https://img.shields.io/github/manifest-json/minAppVersion/mnaoumov/obsidian-advanced-debug-mode?label=Obsidian)](https://github.com/mnaoumov/obsidian-advanced-debug-mode/blob/main/manifest.json) [![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/mnaoumov/obsidian-advanced-debug-mode)
 
-Keeps the whole stack trace of an error thrown across callbacks and `await`, and adds the debugging tools [Obsidian](https://obsidian.md/) lacks, on desktop and mobile.
+Keeps the whole stack trace of an error thrown across callbacks and `await`, and adds the debugging tools the app lacks, on desktop and mobile.
 
 <!-- markdownlint-disable MD033 -->
 
