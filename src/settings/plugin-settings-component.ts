@@ -6,6 +6,7 @@ import type { GenericObject } from '@mnaoumov/typescript-lib/type-guards';
 import { PluginSettingsComponentBase } from '@mnaoumov/obsidian-lib/components/plugin-settings-component';
 
 import { DevToolsPanel } from '../dev-tools/native-dev-tools.ts';
+import { isValidFreezeThreshold } from '../freeze-monitor/freeze-monitor.ts';
 import {
   isValidPositiveNumber,
   isValidThreshold
@@ -63,6 +64,11 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('devToolsPanel', (value): MaybeReturn<string> => {
       if (!Object.values(DevToolsPanel).includes(value)) {
         return 'Unknown DevTools panel';
+      }
+    });
+    this.registerValidator('freezeThresholdInMilliseconds', (value): MaybeReturn<string> => {
+      if (!isValidFreezeThreshold(value)) {
+        return 'The threshold must be a whole number of milliseconds, 50 or greater';
       }
     });
     this.registerValidator('pluginLoadDelaysInMilliseconds', (value): MaybeReturn<string> => {

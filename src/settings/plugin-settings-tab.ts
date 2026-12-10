@@ -310,6 +310,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       }),
       this.getDevToolsGroup(),
       this.getLoadOrderGroup(),
+      this.getFreezeMonitorGroup(),
       this.getMemoryTroubleshootingGroup(),
       this.getPluginLoadDelaysGroup(),
       this.getPluginLoadTimesGroup(),
@@ -402,6 +403,63 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           render: (setting) => {
             setting.addToggle((toggle) => {
               this.bind({ propertyName: 'shouldCloseDevToolsOnUnload', valueComponent: toggle });
+            });
+          }
+        })
+      ]
+    });
+  }
+
+  private getFreezeMonitorGroup(): SettingDefinitionGroup {
+    const isOff = (): boolean => !this.pluginSettingsComponent.settings.shouldMonitorFreezes;
+    return this.settingGroupEx({
+      heading: 'Freeze monitor',
+      items: [
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Record every frame or task that keeps Obsidian busy past the threshold, show the count and the longest in the status bar, and keep a history of them. Click the readout for the history.');
+            f.createEl('br');
+            f.appendText('Each freeze is attributed where Chromium names the script: Obsidian\'s own code, or a script URL. Chromium does not name plugin code, which shows as Not attributed, beside the last command.');
+            f.createEl('br');
+            f.appendText('⚠️ iOS reports no long frames or tasks, so there the monitor records nothing.');
+          }),
+          name: 'Monitor freezes',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({
+                onChanged: () => {
+                  // The rows below only read this value through their `disabled` predicate.
+                  this.refreshDomState();
+                },
+                propertyName: 'shouldMonitorFreezes',
+                valueComponent: toggle
+              });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: 'A frame or task at least this long, in milliseconds, counts as a freeze. 50 or more.',
+          disabled: isOff,
+          name: 'Freeze threshold',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'freezeThresholdInMilliseconds', valueComponent: numberComponent });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Append every freeze to ');
+            appendCodeBlock(f, 'freeze-trail.jsonl');
+            f.appendText(' in the diagnostics folder ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+          }),
+          disabled: () => isOff() || Platform.isMobile,
+          name: 'Write the freeze trail',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldWriteFreezeTrail', valueComponent: toggle });
             });
           }
         })
@@ -552,7 +610,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }),
         this.settingEx({
           desc: createFragment((f) => {
-            f.appendText('The folder for the trail, the heap snapshots and the startup history of the plugin load times, as an absolute path ');
+            f.appendText('The folder for the memory trail, the heap snapshots, the startup history of the plugin load times and the freeze trail, as an absolute path ');
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');
             f.createEl('br');

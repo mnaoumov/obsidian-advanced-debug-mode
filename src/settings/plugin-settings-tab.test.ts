@@ -445,6 +445,41 @@ describe('PluginSettingsTab', () => {
     });
   });
 
+  describe('Freeze monitor group', () => {
+    it('should disable the rows below the switch while the monitor is off', () => {
+      const { pluginSettingsComponent, tab } = createPluginSettingsTab();
+      const group = getGroup(tab, 'Freeze monitor');
+      function getDisabledStates(): Record<string, boolean> {
+        return Object.fromEntries(group.items.map((item) => ['name' in item ? item.name : '', castTo<Partial<DisabledPredicateRow>>(item).disabled?.() ?? false]));
+      }
+
+      expect(getDisabledStates()).toEqual({
+        'Freeze threshold': true,
+        'Monitor freezes': false,
+        'Write the freeze trail': true
+      });
+
+      vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
+        ...pluginSettingsComponent.defaultSettings,
+        shouldMonitorFreezes: true
+      });
+      expect(Object.values(getDisabledStates()).every((isDisabled) => !isDisabled)).toBe(true);
+    });
+
+    it('should re-evaluate the rows in place when the monitor switch changes', async () => {
+      const { pluginSettingsComponent, tab } = createPluginSettingsTab();
+      const toggles = renderGroupToggles(tab, getGroup(tab, 'Freeze monitor'));
+      vi.spyOn(pluginSettingsComponent, 'setProperty').mockResolvedValue('');
+      const refreshDomStateSpy = vi.fn();
+      tab.refreshDomState = refreshDomStateSpy;
+
+      toggles.get('Monitor freezes')?.onClick();
+      await waitForAllAsyncOperations();
+
+      expect(refreshDomStateSpy).toHaveBeenCalled();
+    });
+  });
+
   describe('Load order group', () => {
     it('should store the Load first switch', async () => {
       const { pluginSettingsComponent, tab } = createPluginSettingsTab();

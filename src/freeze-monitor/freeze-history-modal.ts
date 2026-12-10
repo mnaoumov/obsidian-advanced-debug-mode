@@ -1,0 +1,83 @@
+import type { App } from 'obsidian';
+
+import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
+import { Modal } from 'obsidian';
+
+import type { FreezeMonitorComponent } from './freeze-monitor-component.ts';
+
+import {
+  formatFreezeDuration,
+  formatFreezeSource,
+  FreezeEntryType
+} from './freeze-monitor.ts';
+
+interface FreezeHistoryModalConstructorParams {
+  readonly app: App;
+  readonly freezeMonitorComponent: FreezeMonitorComponent;
+}
+
+// The newest freezes are the ones being chased, and a longer table stops being readable.
+const SHOWN_RECORD_COUNT = 100;
+
+export class FreezeHistoryModal extends Modal {
+  private readonly freezeMonitorComponent: FreezeMonitorComponent;
+
+  public constructor(params: FreezeHistoryModalConstructorParams) {
+    super(params.app);
+    this.freezeMonitorComponent = params.freezeMonitorComponent;
+  }
+
+  public override onOpen(): void {
+    this.setTitle('Freeze history');
+    this.modalEl.addClass('advanced-debug-mode-freeze-history');
+    const { contentEl } = this;
+    contentEl.empty();
+
+    const entryType = this.freezeMonitorComponent.getObservedEntryType();
+    const intro = contentEl.createEl('p');
+    if (entryType === null) {
+      intro.appendText('The freeze monitor is not running: it is off in the settings, or this device reports no long frames or tasks (iOS).');
+    } else {
+      intro.appendText('Observing ');
+      appendCodeBlock(intro, entryType);
+      intro.appendText(
+        entryType === FreezeEntryType.LongAnimationFrame
+          ? ' entries. Chromium names Obsidian\'s own scripts, but not plugin code, which shows as Not attributed; the activity column gives the last command.'
+          : ' entries, which give the duration only.'
+      );
+    }
+
+    const trailFilePath = this.freezeMonitorComponent.getTrailFilePath();
+    if (trailFilePath !== null) {
+      const trailParagraph = contentEl.createEl('p');
+      trailParagraph.appendText('The trail: ');
+      appendCodeBlock(trailParagraph, trailFilePath);
+    }
+
+    const records = this.freezeMonitorComponent.getHistory();
+    if (records.length === 0) {
+      contentEl.createEl('p', { text: 'No freezes yet.' });
+      return;
+    }
+
+    const table = contentEl.createEl('table');
+    const headerRow = table.createEl('thead').createEl('tr');
+    for (const header of ['Time', 'Duration', 'Blocking', 'Attributed to', 'Activity']) {
+      headerRow.createEl('th', { text: header });
+    }
+
+    const body = table.createEl('tbody');
+    for (const record of records.slice(-SHOWN_RECORD_COUNT).reverse()) {
+      const row = body.createEl('tr');
+      row.createEl('td', { text: new Date(record.timestamp).toLocaleTimeString() });
+      row.createEl('td', { text: formatFreezeDuration(record.durationInMilliseconds) });
+      row.createEl('td', { text: formatFreezeDuration(record.blockingDurationInMilliseconds) });
+      row.createEl('td', {
+        text: record.attributions
+          .map((attribution) => `${formatFreezeSource(attribution.source, (pluginId) => this.freezeMonitorComponent.getPluginName(pluginId))} ${formatFreezeDuration(attribution.durationInMilliseconds)}${attribution.invoker ? ` (${attribution.invoker})` : ''}`)
+          .join('; ')
+      });
+      row.createEl('td', { text: record.activity });
+    }
+  }
+}

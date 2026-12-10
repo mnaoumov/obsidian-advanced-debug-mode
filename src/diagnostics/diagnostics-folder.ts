@@ -9,7 +9,7 @@ interface GetDiagnosticsFolderParams {
 const DIAGNOSTICS_FOLDER_NAME = 'obsidian-advanced-debug-mode';
 
 /**
- * The folder for the memory trail, the heap snapshots and the startup history.
+ * The folder for the memory trail, the heap snapshots, the startup history and the freeze trail.
  *
  * The default is under the system temp folder, not the vault or the plugin folder: a heap snapshot is gigabytes, and
  * the vault, `.obsidian` included, is often synced or under version control. One folder per vault keeps the histories
