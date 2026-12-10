@@ -105,7 +105,6 @@ describe('LongStackTracesComponentDesktop', () => {
   });
 
   afterEach(() => {
-    // eslint-disable-next-line typescript-dev-toolkit/no-top-level-global -- Restores the standard Error the component patched.
     window.Error = savedError;
     if (savedPrepareStackTraceDescriptor) {
       Object.defineProperty(savedError, 'prepareStackTrace', savedPrepareStackTraceDescriptor);
