@@ -87,7 +87,7 @@ See [08 Memory troubleshooting](<./08 Memory troubleshooting.md>). Desktop only,
 - `shouldSampleAllocations`
   - whether Chromium's sampling heap profiler runs, and writes an allocation profile at the thresholds, in place of a snapshot that does not fit and on command (off by default).
 - `memoryDiagnosticsFolder`
-  - the absolute folder for the memory trail, the snapshots, the startup history of the plugin load times and the freeze trail. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
+  - the absolute folder for the memory trail, the snapshots, the startup history of the plugin load times, the freeze trail and the CPU profiles. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
 
 ## Plugin load times
 
@@ -106,6 +106,13 @@ See [10 Freeze monitor](<./10 Freeze monitor.md>).
   - how long a frame or task must take to count as a freeze (200 by default, 50 or more).
 - `shouldWriteFreezeTrail`
   - whether every freeze is appended to `freeze-trail.jsonl` in the diagnostics folder (on by default, desktop only).
+
+## CPU profile
+
+See [11 CPU profile](<./11 CPU profile.md>).
+
+- `cpuProfileDurationInSeconds`
+  - how long `Record CPU profile` records unless it is stopped early (10 by default, greater than 0, desktop only).
 
 Change any of these and reproduce the matching scenario to watch the behavior update.
 

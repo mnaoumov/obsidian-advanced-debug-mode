@@ -22,10 +22,15 @@ interface MockDebugger {
   readonly sendCommand: Mock<(method: string, commandParams?: object) => Promise<unknown>>;
 }
 
-function createDebugger(isAttached: boolean): MockDebugger {
+function createDebugger(isAttachedAtStart: boolean): MockDebugger {
+  let isAttached = isAttachedAtStart;
   return {
-    attach: vi.fn<() => void>(),
-    detach: vi.fn<() => void>(),
+    attach: vi.fn<() => void>(() => {
+      isAttached = true;
+    }),
+    detach: vi.fn<() => void>(() => {
+      isAttached = false;
+    }),
     isAttached: vi.fn<() => boolean>(() => isAttached),
     sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>((method) => Promise.resolve(method === 'HeapProfiler.stopSampling' ? { profile: PROFILE } : {}))
   };

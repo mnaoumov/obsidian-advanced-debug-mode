@@ -14,6 +14,12 @@ import {
   Notice
 } from 'obsidian';
 
+import {
+  RecordCpuProfileCommandHandler,
+  ShowLastCpuProfileCommandHandler,
+  StopCpuProfileCommandHandler
+} from './cpu-profile/cpu-profile-commands.ts';
+import { CpuProfileComponent } from './cpu-profile/cpu-profile-component.ts';
 import { DebugMode } from './debug-controls/debug-mode.ts';
 import { DebugSwitchesComponent } from './debug-controls/debug-switches-component.ts';
 import { EmulateMobileMode } from './debug-controls/emulate-mobile-mode.ts';
@@ -162,6 +168,14 @@ export class Plugin extends PluginBase {
       })
     );
 
+    const cpuProfileComponent = this.addChild(
+      new CpuProfileComponent({
+        app: this.app,
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        pluginSettingsComponent
+      })
+    );
+
     await this.commandHandlerComponent.registerCommandHandlers(() => [
       new OpenSettingsCommandHandler({
         app: this.app,
@@ -182,6 +196,9 @@ export class Plugin extends PluginBase {
       new ForceGarbageCollectionCommandHandler(memoryMonitorComponent),
       new ShowPluginLoadTimesCommandHandler(pluginLoadTimesComponent),
       new ShowFreezeHistoryCommandHandler(freezeMonitorComponent),
+      new RecordCpuProfileCommandHandler(cpuProfileComponent),
+      new StopCpuProfileCommandHandler(cpuProfileComponent),
+      new ShowLastCpuProfileCommandHandler(cpuProfileComponent),
       new OpenBugReportCommandHandler({
         app: this.app,
         gitHubRepo: 'mnaoumov/obsidian-advanced-debug-mode',

@@ -309,6 +309,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.getDevToolsGroup(),
+      this.getCpuProfileGroup(),
       this.getLoadOrderGroup(),
       this.getFreezeMonitorGroup(),
       this.getMemoryTroubleshootingGroup(),
@@ -317,6 +318,32 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       this.getPluginDebugMessagesGroup(),
       this.getDebugSwitchesGroup()
     ];
+  }
+
+  private getCpuProfileGroup(): SettingDefinitionGroup {
+    return this.settingGroupEx({
+      heading: 'CPU profile',
+      items: [
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('How long ');
+            appendCodeBlock(f, 'Record CPU profile');
+            f.appendText(' records, in seconds, unless it is stopped early ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+            f.createEl('br');
+            f.appendText('The profile is saved to the diagnostics folder, and the CPU time is summed per plugin.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Desktop: CPU profile duration',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'cpuProfileDurationInSeconds', valueComponent: numberComponent });
+            });
+          }
+        })
+      ]
+    });
   }
 
   private getDebugSwitchesGroup(): SettingDefinitionGroup {
@@ -610,7 +637,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }),
         this.settingEx({
           desc: createFragment((f) => {
-            f.appendText('The folder for the memory trail, the heap snapshots, the startup history of the plugin load times and the freeze trail, as an absolute path ');
+            f.appendText('The folder for the memory trail, the heap snapshots, the startup history of the plugin load times, the freeze trail and the CPU profiles, as an absolute path ');
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');
             f.createEl('br');

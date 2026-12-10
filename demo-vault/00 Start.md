@@ -20,3 +20,4 @@ Welcome to the [Advanced Debug Mode](https://github.com/mnaoumov/obsidian-advanc
 - [08 Memory troubleshooting](<./08 Memory troubleshooting.md>)
 - [09 Plugin load times](<./09 Plugin load times.md>)
 - [10 Freeze monitor](<./10 Freeze monitor.md>)
+- [11 CPU profile](<./11 CPU profile.md>)

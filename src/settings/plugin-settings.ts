@@ -21,6 +21,9 @@ export enum PluginLoadDelayPosition {
 }
 
 export class PluginSettings {
+  // How long `Record CPU profile` records, unless stopped early.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public cpuProfileDurationInSeconds = 10;
   // The `@mnaoumov/typescript-lib` debug switches that are not at their default, keyed by switch id.
   public debugSwitches: Record<string, boolean> = {};
   public defaultPluginLoadDelayInMilliseconds = 0;
