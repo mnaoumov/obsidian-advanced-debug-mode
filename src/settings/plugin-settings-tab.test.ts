@@ -445,6 +445,15 @@ describe('PluginSettingsTab', () => {
     });
   });
 
+  describe('CPU profile group', () => {
+    it('should disable the recording duration only off the desktop app', () => {
+      const { tab } = createPluginSettingsTab();
+
+      const [row] = getGroup(tab, 'CPU profile').items;
+      expect(castTo<DisabledPredicateRow>(row).disabled()).toBe(Platform.isMobile);
+    });
+  });
+
   describe('Freeze monitor group', () => {
     it('should disable the rows below the switch while the monitor is off', () => {
       const { pluginSettingsComponent, tab } = createPluginSettingsTab();

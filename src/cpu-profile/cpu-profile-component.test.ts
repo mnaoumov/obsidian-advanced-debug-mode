@@ -6,6 +6,14 @@ import type { Mock } from 'vitest';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import {
+  mkdtempSync,
+  readFileSync,
+  rmSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Platform } from 'obsidian';
+import {
   afterEach,
   beforeEach,
   describe,
@@ -36,8 +44,10 @@ interface Harness {
 }
 
 interface HarnessOptions {
+  readonly diagnosticsFolder?: string;
   readonly hasDebugger?: boolean;
-  readonly writer?: CpuProfileWriter | null;
+  // `default` leaves the writer out, so the component builds its own.
+  readonly writer?: 'default' | CpuProfileWriter | null;
 }
 
 type MockRendererDebugger = MockSendCommand & RendererDebugger;
@@ -53,7 +63,8 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
   vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
     ...pluginSettingsComponent.defaultSettings,
-    cpuProfileDurationInSeconds: DURATION_IN_SECONDS
+    cpuProfileDurationInSeconds: DURATION_IN_SECONDS,
+    memoryDiagnosticsFolder: options.diagnosticsFolder ?? ''
   });
 
   let isAttached = false;
@@ -79,11 +90,11 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const write = vi.fn<(fileName: string, profile: CpuProfile) => string>((fileName) => `/tmp/${fileName}`);
 
   const component = new CpuProfileComponent({
-    app: castTo<App>({ plugins: { manifests: { known: { name: 'Known plugin' } } } }),
+    app: castTo<App>({ plugins: { manifests: { known: { name: 'Known plugin' } } }, vault: { getName: () => 'Vault' } }),
     getDebugger: (): null | RendererDebugger => options.hasDebugger === false ? null : rendererDebugger,
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
     pluginSettingsComponent,
-    writer: options.writer === undefined ? { write } : options.writer
+    ...options.writer === 'default' ? {} : { writer: options.writer === undefined ? { write } : options.writer }
   });
 
   return { component, hide, noticeFragments, rendererDebugger, showNotice, write };
@@ -182,6 +193,34 @@ describe('CpuProfileComponent', () => {
     const unsavedPromise = unsaved.record();
     unsaved.stop();
     await expect(unsavedPromise).resolves.toMatchObject({ filePath: null });
+  });
+
+  it('should save the profile as JSON in the diagnostics folder on desktop', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'cpu-profile-test-'));
+    try {
+      const { component } = createHarness({ diagnosticsFolder: folder, writer: 'default' });
+      const promise = component.record();
+      component.stop();
+      const recording = await promise;
+
+      expect(recording?.filePath).toBe(join(folder, 'cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile'));
+      expect(JSON.parse(readFileSync(recording?.filePath ?? '', 'utf8'))).toEqual(PROFILE);
+    } finally {
+      rmSync(folder, { force: true, recursive: true });
+    }
+  });
+
+  it('should save nothing off the desktop app', async () => {
+    const isDesktop = Platform.isDesktop;
+    Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: false });
+    try {
+      const { component } = createHarness({ writer: 'default' });
+      const promise = component.record();
+      component.stop();
+      await expect(promise).resolves.toMatchObject({ filePath: null });
+    } finally {
+      Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: isDesktop });
+    }
   });
 
   it('should name a plugin by its manifest, or by its id', () => {
