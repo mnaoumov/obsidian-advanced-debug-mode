@@ -345,13 +345,13 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
     });
 
     const originalStackTraceLimit = this.OriginalError.stackTraceLimit;
-    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window, typescript-dev-toolkit/no-top-level-global -- Long stack traces patch the main window's Error, the realm the plugin code runs in, at its standard name.
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Long stack traces patch the main window's Error, the realm the plugin code runs in, at its standard name.
     window.Error = PatchedErrorProxy as ErrorConstructor;
     // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Same main-window Error as the line above.
     window.Error.stackTraceLimit = this.pluginSettingsComponent.settings.stackTraceLimit || Infinity;
 
     this.register(() => {
-      // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window, typescript-dev-toolkit/no-top-level-global -- Restores the main window's Error that load patched, at its standard name.
+      // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Restores the main window's Error that load patched, at its standard name.
       window.Error = this.OriginalError;
       // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Same main-window Error as the line above.
       window.Error.stackTraceLimit = originalStackTraceLimit;
