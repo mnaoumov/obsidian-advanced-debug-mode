@@ -22,6 +22,8 @@ import { NativeDevToolsComponent } from './dev-tools/native-dev-tools-component.
 import { DEV_TOOLS_PANELS } from './dev-tools/native-dev-tools.ts';
 import { OpenDevToolsOnPanelCommandHandler } from './dev-tools/open-dev-tools-on-panel-command.ts';
 import { ToggleDevToolsButtonCommandHandler } from './dev-tools/toggle-dev-tools-button-command.ts';
+import { FreezeMonitorComponent } from './freeze-monitor/freeze-monitor-component.ts';
+import { ShowFreezeHistoryCommandHandler } from './freeze-monitor/show-freeze-history-command.ts';
 import { ErrorStackTraceLimitComponent } from './long-stack-traces/error-stack-trace-limit-component.ts';
 import { LongStackTracesComponent } from './long-stack-traces/long-stack-traces-component.ts';
 import {
@@ -152,6 +154,14 @@ export class Plugin extends PluginBase {
       })
     );
 
+    const freezeMonitorComponent = this.addChild(
+      new FreezeMonitorComponent({
+        addStatusBarItem: this.addStatusBarItem.bind(this),
+        app: this.app,
+        pluginSettingsComponent
+      })
+    );
+
     await this.commandHandlerComponent.registerCommandHandlers(() => [
       new OpenSettingsCommandHandler({
         app: this.app,
@@ -171,6 +181,7 @@ export class Plugin extends PluginBase {
       new ShowMemoryHistoryCommandHandler(memoryMonitorComponent),
       new ForceGarbageCollectionCommandHandler(memoryMonitorComponent),
       new ShowPluginLoadTimesCommandHandler(pluginLoadTimesComponent),
+      new ShowFreezeHistoryCommandHandler(freezeMonitorComponent),
       new OpenBugReportCommandHandler({
         app: this.app,
         gitHubRepo: 'mnaoumov/obsidian-advanced-debug-mode',

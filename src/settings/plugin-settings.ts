@@ -27,10 +27,13 @@ export class PluginSettings {
   // The panel `shouldOpenDevToolsOnLoad` opens DevTools on.
   public devToolsPanel = DevToolsPanel.Default;
   public failedQueuedOperationLogLevel = FailedQueuedOperationLogLevel.Off;
+  // A frame or task at least this long counts as a freeze. Chromium reports nothing under 50 ms.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public freezeThresholdInMilliseconds = 200;
   public layoutLoadDelayInMilliseconds = 0;
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public memoryCriticalThresholdInPercent = 90;
-  // Where the memory trail, the heap snapshots and the startup history go. Empty means a folder under the system temp folder, which keeps a
+  // Where the memory trail, the heap snapshots, the startup history and the freeze trail go. Empty means a folder under the system temp folder, which keeps a
   // multi-gigabyte snapshot out of the vault and out of whatever syncs it.
   public memoryDiagnosticsFolder = '';
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
@@ -55,11 +58,13 @@ export class PluginSettings {
   public shouldLoadFirst = false;
   // Off by default: measuring keeps this plugin first in `community-plugins.json`, a change the user opts into.
   public shouldMeasurePluginLoadTimes = false;
+  public shouldMonitorFreezes = false;
   public shouldMonitorMemory = false;
   public shouldOpenDevToolsOnLoad = false;
   // Off by default: it keeps Chromium's sampling heap profiler running, which costs a little time on every allocation it samples.
   public shouldSampleAllocations = false;
   public shouldTimeoutLongRunningTasks = true;
+  public shouldWriteFreezeTrail = true;
   public shouldWriteHeapSnapshotOnCritical = false;
   public shouldWriteMemoryTrail = true;
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.

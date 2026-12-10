@@ -14,7 +14,7 @@ Keeps the whole stack trace of an error thrown across callbacks and `await`, and
 - DevTools on the mobile app, and Obsidian's own DevTools opened at startup on the panel you want.
 - Any plugin's debug messages switched on or off from a view, a command or a toggle, never from the console.
 - Timeouts that do not fire while you sit on a breakpoint, and every app-wide debug switch in one place.
-- Startup and memory evidence: each plugin's load time, deliberate load delays, and a heap trail that outlives a crash.
+- Startup, freeze and memory evidence: each plugin's load time, deliberate load delays, a record of every freeze, and a heap trail that outlives a crash.
 
 ## Quick start
 
@@ -66,11 +66,11 @@ Obsidian aborts an internal task that takes too long, and a pause on a breakpoin
 
 More: [Long running tasks](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/long-running-tasks/)
 
-### Startup and memory
+### Startup, freezes and memory
 
-Each plugin's load time is measured at every startup, split into evaluating its `main.js` and running its `onload`, and its minimum, median and maximum over the recorded startups tell a slow plugin from a slow startup. Other plugins can be made to load slowly on purpose to expose ordering bugs. On desktop, a status bar readout, a trail on disk and an automatic heap snapshot leave evidence for an out-of-memory crash.
+Each plugin's load time is measured at every startup, split into evaluating its `main.js` and running its `onload`, and its minimum, median and maximum over the recorded startups tell a slow plugin from a slow startup. Other plugins can be made to load slowly on purpose to expose ordering bugs, and every freeze past a threshold is counted in the status bar and kept in a history with its duration, what Chromium attributes it to and the last command. On desktop, a status bar readout, a trail on disk and an automatic heap snapshot leave evidence for an out-of-memory crash.
 
-More: [Plugin load times](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/plugin-load-times/), [Plugin load delays](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/plugin-load-delays/), [Memory troubleshooting](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/memory-troubleshooting/)
+More: [Plugin load times](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/plugin-load-times/), [Freeze monitor](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/freeze-monitor/), [Plugin load delays](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/plugin-load-delays/), [Memory troubleshooting](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/memory-troubleshooting/)
 
 ## Documentation
 
