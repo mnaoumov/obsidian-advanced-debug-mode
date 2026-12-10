@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 1.18.0
+
+This release has 4 new features and 4 documentation changes. 9 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **memory:** skip a heap snapshot that would not fit, and sample allocations per plugin
+- split plugin load times into evaluation and onload, with min, median and max over the startups
+- **notices:** name the source of each logged notice
+- keep the plugin first in the load order on request
+
+### Documentation
+
+- rewrite the plugin description
+- rewrite the README around a quick start, a feature tour and the documentation site
+- build the documentation site from the demo vault
+- write each hotkey as one code span
+
 ## 1.17.0
 
 This release has 3 new features and 6 documentation changes. 8 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
