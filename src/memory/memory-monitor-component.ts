@@ -14,6 +14,7 @@ import type {
 } from './desktop-memory-monitor-component.ts';
 
 import { getDiagnosticsFolder } from '../diagnostics/diagnostics-folder.ts';
+import { createHeapProfilerClient } from './heap-profiler-client.ts';
 import { MemoryHistoryModal } from './memory-history-modal.ts';
 
 interface MemoryMonitorComponentConstructorParams {
@@ -68,6 +69,7 @@ export class MemoryMonitorComponent extends ComponentEx {
         }),
         fs,
         getResidentSetSizeInBytes: (): number => nodeProcess.memoryUsage.rss(),
+        heapProfilerClient: createHeapProfilerClient(window),
         now: (): number => Date.now(),
         onStatusBarClick: (): void => {
           this.openHistory();

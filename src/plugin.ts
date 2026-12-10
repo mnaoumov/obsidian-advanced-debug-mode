@@ -27,7 +27,8 @@ import { LongStackTracesComponent } from './long-stack-traces/long-stack-traces-
 import {
   ForceGarbageCollectionCommandHandler,
   ShowMemoryHistoryCommandHandler,
-  TakeHeapSnapshotCommandHandler
+  TakeHeapSnapshotCommandHandler,
+  WriteAllocationProfileCommandHandler
 } from './memory/memory-commands.ts';
 import { MemoryMonitorComponent } from './memory/memory-monitor-component.ts';
 import { NoticeLoggerComponent } from './notices/notice-logger-component.ts';
@@ -166,6 +167,7 @@ export class Plugin extends PluginBase {
       }),
       new OpenPluginDebugMessagesViewCommandHandler(this.app),
       new TakeHeapSnapshotCommandHandler(memoryMonitorComponent),
+      new WriteAllocationProfileCommandHandler(memoryMonitorComponent),
       new ShowMemoryHistoryCommandHandler(memoryMonitorComponent),
       new ForceGarbageCollectionCommandHandler(memoryMonitorComponent),
       new ShowPluginLoadTimesCommandHandler(pluginLoadTimesComponent),

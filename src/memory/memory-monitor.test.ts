@@ -13,12 +13,14 @@ import {
   formatBytes,
   formatStatusBarText,
   formatTrailLine,
+  getAllocationProfileFileName,
   getExposedGc,
   getHeapGrowthPerMinute,
   getHeapSnapshotFileName,
   getHeapUsageInPercent,
   getMemoryLevel,
   hasEnoughDiskSpaceForSnapshot,
+  hasEnoughHeapHeadroomForSnapshot,
   isValidPositiveNumber,
   isValidThreshold,
   MemoryHistory,
@@ -116,6 +118,19 @@ describe('getHeapGrowthPerMinute', () => {
 describe('getHeapSnapshotFileName', () => {
   it('should be a file name with no colons', () => {
     expect(getHeapSnapshotFileName(TIMESTAMP, 'manual')).toBe('heap-2026-11-06T22-15-30Z-manual.heapsnapshot');
+  });
+});
+
+describe('getAllocationProfileFileName', () => {
+  it('should be a file name with no colons', () => {
+    expect(getAllocationProfileFileName(TIMESTAMP, 'warning')).toBe('allocations-2026-11-06T22-15-30Z-warning.heapprofile');
+  });
+});
+
+describe('hasEnoughHeapHeadroomForSnapshot', () => {
+  it('should ask for the used heap again below the limit', () => {
+    expect(hasEnoughHeapHeadroomForSnapshot(4 * GIGABYTE, 2 * GIGABYTE)).toBe(true);
+    expect(hasEnoughHeapHeadroomForSnapshot(4 * GIGABYTE, 2 * GIGABYTE + 1)).toBe(false);
   });
 });
 

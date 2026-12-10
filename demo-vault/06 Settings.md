@@ -83,7 +83,9 @@ See [08 Memory troubleshooting](<./08 Memory troubleshooting.md>). Desktop only,
 - `memoryTrailMaxSizeInMegabytes`
   - past this size the trail is renamed to `memory-trail.jsonl.1` and started again (10 by default).
 - `shouldWriteHeapSnapshotOnCritical`
-  - whether the critical threshold writes a heap snapshot, once per session (off by default).
+  - whether the critical threshold writes a heap snapshot, once per session, when the heap has headroom for it (off by default).
+- `shouldSampleAllocations`
+  - whether Chromium's sampling heap profiler runs, and writes an allocation profile at the thresholds, in place of a snapshot that does not fit and on command (off by default).
 - `memoryDiagnosticsFolder`
   - the absolute folder for the trail, the snapshots and the startup history of the plugin load times. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
 

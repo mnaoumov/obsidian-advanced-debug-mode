@@ -86,6 +86,10 @@ export function formatTrailLine(sample: MemorySample, $event?: string): string {
   }\n`;
 }
 
+export function getAllocationProfileFileName(timestamp: number, reason: string): string {
+  return `allocations-${getFileNameStamp(timestamp)}-${reason}.heapprofile`;
+}
+
 // `gc` is on the global only when V8 runs with `--expose-gc`, which Obsidian takes as `--js-flags=--expose-gc`.
 export function getExposedGc(): (() => void) | null {
   const gc: unknown = Reflect.get(window, 'gc');
@@ -105,8 +109,7 @@ export function getHeapGrowthPerMinute(samples: readonly MemorySample[]): null |
 }
 
 export function getHeapSnapshotFileName(timestamp: number, reason: string): string {
-  const stamp = new Date(timestamp).toISOString().replaceAll(':', '-').replace(/\.\d+Z$/, 'Z');
-  return `heap-${stamp}-${reason}.heapsnapshot`;
+  return `heap-${getFileNameStamp(timestamp)}-${reason}.heapsnapshot`;
 }
 
 export function getHeapUsageInPercent(sample: MemorySample): number {
@@ -130,10 +133,21 @@ export function hasEnoughDiskSpaceForSnapshot(freeBytes: number, usedHeapBytes: 
   return freeBytes >= usedHeapBytes * SNAPSHOT_SIZE_FACTOR + SNAPSHOT_FREE_SPACE_MARGIN_IN_BYTES;
 }
 
+// V8 builds the snapshot graph in the heap it describes, and with it a full GC and the serializer's buffers. In the vault
+// at 65% of a 4.4 GB limit that killed the renderer 10 times out of 14, each leaving a 0-byte file: the headroom must be at
+// least the used heap again.
+export function hasEnoughHeapHeadroomForSnapshot(heapLimitBytes: number, usedHeapBytes: number): boolean {
+  return heapLimitBytes - usedHeapBytes >= usedHeapBytes;
+}
+
 export function isValidPositiveNumber(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
 export function isValidThreshold(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= PERCENT;
+}
+
+function getFileNameStamp(timestamp: number): string {
+  return new Date(timestamp).toISOString().replaceAll(':', '-').replace(/\.\d+Z$/, 'Z');
 }

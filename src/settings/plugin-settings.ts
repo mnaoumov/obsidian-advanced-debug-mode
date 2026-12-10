@@ -57,6 +57,8 @@ export class PluginSettings {
   public shouldMeasurePluginLoadTimes = false;
   public shouldMonitorMemory = false;
   public shouldOpenDevToolsOnLoad = false;
+  // Off by default: it keeps Chromium's sampling heap profiler running, which costs a little time on every allocation it samples.
+  public shouldSampleAllocations = false;
   public shouldTimeoutLongRunningTasks = true;
   public shouldWriteHeapSnapshotOnCritical = false;
   public shouldWriteMemoryTrail = true;
