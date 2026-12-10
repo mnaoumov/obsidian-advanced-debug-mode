@@ -534,6 +534,24 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }),
         this.settingEx({
           desc: createFragment((f) => {
+            f.appendText('Keep Chromium\'s sampling heap profiler running, and write what it recorded as a ');
+            appendCodeBlock(f, '.heapprofile');
+            f.appendText(' at the warning and critical thresholds (at most every 5 minutes), in place of a heap snapshot that would not fit, and on the ');
+            appendCodeBlock(f, 'Write allocation profile now');
+            f.appendText(' command.');
+            f.createEl('br');
+            f.appendText('The trail names the plugins that allocated the most, garbage included, which is what a heap that swings up and down needs.');
+          }),
+          disabled: isOff,
+          name: 'Sample allocations',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldSampleAllocations', valueComponent: toggle });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
             f.appendText('The folder for the trail, the heap snapshots and the startup history of the plugin load times, as an absolute path ');
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');

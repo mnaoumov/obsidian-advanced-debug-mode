@@ -19,7 +19,9 @@ import {
 } from 'vitest';
 
 import type { PluginSettings } from '../settings/plugin-settings.ts';
+import type { SamplingHeapProfile } from './allocation-profile.ts';
 import type { MemoryMonitorSessionState } from './desktop-memory-monitor-component.ts';
+import type { HeapProfilerClient } from './heap-profiler-client.ts';
 
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { DesktopMemoryMonitorComponent } from './desktop-memory-monitor-component.ts';
@@ -52,6 +54,7 @@ interface Harness {
 
 interface HarnessOptions {
   readonly freeBytes?: number;
+  readonly heapProfilerClient?: HeapProfilerClient | null;
   readonly settings?: Partial<PluginSettings>;
   readonly trailSize?: number;
 }
@@ -66,6 +69,13 @@ interface MockFs {
   readonly renameSync: Mock;
   readonly statfsSync: Mock;
   readonly statSync: Mock;
+  readonly writeFileSync: Mock;
+}
+
+interface MockHeapProfilerClient {
+  readonly client: HeapProfilerClient;
+  readonly startSampling: Mock<() => Promise<void>>;
+  readonly stopSampling: Mock<() => Promise<SamplingHeapProfile>>;
 }
 
 interface MockV8 {
@@ -107,7 +117,8 @@ function createHarness(options: HarnessOptions = {}): Harness {
     mkdirSync: vi.fn(),
     renameSync: vi.fn(),
     statfsSync: vi.fn(() => ({ bavail: options.freeBytes ?? 100 * GIGABYTE, bsize: 1 })),
-    statSync: vi.fn(() => options.trailSize === undefined ? undefined : { size: options.trailSize })
+    statSync: vi.fn(() => options.trailSize === undefined ? undefined : { size: options.trailSize }),
+    writeFileSync: vi.fn()
   };
   /* eslint-disable camelcase -- V8's own field names. */
   const v8: MockV8 = {
@@ -137,6 +148,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     defaultDiagnosticsFolder: DEFAULT_FOLDER,
     fs: castTo<DesktopMemoryMonitorComponentParams['fs']>(fs),
     getResidentSetSizeInBytes: (): number => 2 * GIGABYTE,
+    heapProfilerClient: options.heapProfilerClient ?? null,
     now: (): number => now.value,
     onStatusBarClick,
     path: { join },
@@ -147,6 +159,31 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
 
   return { appendedLines, commands, component, executeCommand: commands.executeCommand, fs, heap, now, onStatusBarClick, sessionState, showNotice, statusBarItem, v8 };
+}
+
+const PROFILE: SamplingHeapProfile = {
+  head: {
+    callFrame: { functionName: '(root)', url: '' },
+    children: [
+      {
+        callFrame: { functionName: 'churn', url: 'plugin:busy-plugin' },
+        children: [],
+        selfSize: 3 * BYTES_IN_MEGABYTE
+      },
+      {
+        callFrame: { functionName: 'render', url: 'app://obsidian.md/app.js' },
+        children: [],
+        selfSize: BYTES_IN_MEGABYTE
+      }
+    ],
+    selfSize: 0
+  }
+};
+
+function createHeapProfilerClient(): MockHeapProfilerClient {
+  const startSampling = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const stopSampling = vi.fn<() => Promise<SamplingHeapProfile>>().mockResolvedValue(PROFILE);
+  return { client: { startSampling, stopSampling }, startSampling, stopSampling };
 }
 
 // The samples run on the component's interval, so a test takes one by moving the fake clock a whole interval on.
@@ -248,10 +285,12 @@ describe('DesktopMemoryMonitorComponent', () => {
   });
 
   it('should write one heap snapshot per session at the critical threshold when that is on', async () => {
-    const { component, heap, sessionState, showNotice, statusBarItem, v8 } = createHarness({ settings: { shouldWriteHeapSnapshotOnCritical: true } });
+    const { component, heap, sessionState, showNotice, statusBarItem, v8 } = createHarness({
+      settings: { memoryCriticalThresholdInPercent: 40, memoryWarningThresholdInPercent: 30, shouldWriteHeapSnapshotOnCritical: true }
+    });
     component.load();
 
-    heap.usedBytes = 3.8 * GIGABYTE;
+    heap.usedBytes = 1.8 * GIGABYTE;
     sampleNow();
     await vi.advanceTimersByTimeAsync(PAINT_DELAY_IN_MILLISECONDS);
 
@@ -263,7 +302,7 @@ describe('DesktopMemoryMonitorComponent', () => {
 
     heap.usedBytes = GIGABYTE;
     sampleNow();
-    heap.usedBytes = 3.8 * GIGABYTE;
+    heap.usedBytes = 1.8 * GIGABYTE;
     sampleNow();
     await vi.advanceTimersByTimeAsync(PAINT_DELAY_IN_MILLISECONDS);
     expect(v8.writeHeapSnapshot).toHaveBeenCalledOnce();
@@ -283,13 +322,15 @@ describe('DesktopMemoryMonitorComponent', () => {
   });
 
   it('should log a failed critical snapshot', async () => {
-    const { component, heap, v8 } = createHarness({ settings: { shouldWriteHeapSnapshotOnCritical: true } });
+    const { component, heap, v8 } = createHarness({
+      settings: { memoryCriticalThresholdInPercent: 40, memoryWarningThresholdInPercent: 30, shouldWriteHeapSnapshotOnCritical: true }
+    });
     v8.writeHeapSnapshot.mockImplementation(() => {
       throw new Error('disk full');
     });
     component.load();
 
-    heap.usedBytes = 3.8 * GIGABYTE;
+    heap.usedBytes = 1.8 * GIGABYTE;
     sampleNow();
     await vi.advanceTimersByTimeAsync(PAINT_DELAY_IN_MILLISECONDS);
 
@@ -355,6 +396,36 @@ describe('DesktopMemoryMonitorComponent', () => {
       expect(showNotice).toHaveBeenCalledWith(expect.stringContaining('Heap snapshot skipped: 1.00 GB free'));
     });
 
+    it('should skip the snapshot when the heap headroom is below the used heap, and say so in the trail', async () => {
+      const { appendedLines, component, heap, showNotice, v8 } = createHarness();
+      component.load();
+      heap.usedBytes = 2.5 * GIGABYTE;
+
+      expect(await component.takeHeapSnapshot('critical')).toBeNull();
+      expect(v8.writeHeapSnapshot).not.toHaveBeenCalled();
+      expect(showNotice).toHaveBeenCalledWith(
+        'Heap snapshot skipped: only 1.50 GB of heap headroom is left, and writing a snapshot of 2.50 GB takes about that much again.'
+      );
+      expect(JSON.parse(appendedLines.at(-1) ?? '')).toMatchObject({
+        event: 'snapshot skipped: heap headroom 1.50 GB is below the used heap 2.50 GB'
+      });
+      component.unload();
+    });
+
+    it('should write an allocation profile in place of a snapshot that does not fit, while sampling', async () => {
+      const { client, stopSampling } = createHeapProfilerClient();
+      const { component, fs, heap, showNotice } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+      heap.usedBytes = 2.5 * GIGABYTE;
+
+      expect(await component.takeHeapSnapshot('critical')).toBeNull();
+      expect(showNotice).toHaveBeenCalledWith(expect.stringContaining('Writing an allocation profile instead.'));
+      expect(stopSampling).toHaveBeenCalledOnce();
+      expect(fs.writeFileSync).toHaveBeenCalledWith(expect.stringMatching(/allocations-.*-critical\.heapprofile$/), JSON.stringify(PROFILE));
+      component.unload();
+    });
+
     it('should report a folder it cannot prepare', async () => {
       const { component, fs, showNotice } = createHarness();
       fs.mkdirSync.mockImplementation(() => {
@@ -363,6 +434,158 @@ describe('DesktopMemoryMonitorComponent', () => {
 
       expect(await component.takeHeapSnapshot('manual')).toBeNull();
       expect(showNotice).toHaveBeenCalledWith(`Could not prepare the heap snapshot folder ${DEFAULT_FOLDER}. See the console.`);
+    });
+  });
+
+  describe('allocation sampling', () => {
+    it('should start sampling on load when that is on, and stop on unload', async () => {
+      const { client, startSampling, stopSampling } = createHeapProfilerClient();
+      const { component } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(startSampling).toHaveBeenCalledOnce();
+      expect(component.isAllocationSamplingActive()).toBe(true);
+
+      component.unload();
+      expect(stopSampling).toHaveBeenCalledOnce();
+      expect(component.isAllocationSamplingActive()).toBe(false);
+    });
+
+    it('should not sample while that is off', async () => {
+      const { client, startSampling } = createHeapProfilerClient();
+      const { component, showNotice } = createHarness({ heapProfilerClient: client });
+
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(startSampling).not.toHaveBeenCalled();
+      expect(await component.writeAllocationProfile('manual')).toBeNull();
+      expect(showNotice).toHaveBeenCalledWith('The allocation sampler is not running. Turn on "Sample allocations" in the settings.');
+      component.unload();
+    });
+
+    it('should say when the profiler cannot be reached', () => {
+      const { component } = createHarness({ settings: { shouldSampleAllocations: true } });
+
+      component.load();
+      expect(console.warn).toHaveBeenCalledWith('The allocation sampler cannot start: the sampling heap profiler is not reachable in this window.');
+      component.unload();
+    });
+
+    it('should stop a sampler that started after the component unloaded', async () => {
+      const { client, stopSampling } = createHeapProfilerClient();
+      const { component } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+
+      component.load();
+      component.unload();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopSampling).toHaveBeenCalledOnce();
+      expect(component.isAllocationSamplingActive()).toBe(false);
+    });
+
+    it('should log a sampler that cannot stop, on unload and after a late start', async () => {
+      const { client, stopSampling } = createHeapProfilerClient();
+      stopSampling.mockRejectedValue(new Error('detached'));
+      const { component } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+      component.unload();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(console.error).toHaveBeenCalledTimes(1);
+
+      component.load();
+      component.unload();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(console.error).toHaveBeenCalledTimes(2);
+      expect(console.error).toHaveBeenCalledWith('Could not stop the allocation sampler', expect.anything());
+    });
+
+    it('should log a sampler that cannot start', async () => {
+      const { client, startSampling } = createHeapProfilerClient();
+      startSampling.mockRejectedValue(new Error('attached elsewhere'));
+      const { component } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(console.error).toHaveBeenCalledWith('Could not start the allocation sampler', expect.anything());
+      expect(component.isAllocationSamplingActive()).toBe(false);
+      component.unload();
+    });
+
+    it('should write the profile, name the sources in the trail and restart the window', async () => {
+      const { client, startSampling } = createHeapProfilerClient();
+      const { appendedLines, component, fs, showNotice } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      const filePath = await component.writeAllocationProfile('manual');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(filePath).toMatch(/allocations-.*-manual\.heapprofile$/);
+      expect(fs.writeFileSync).toHaveBeenCalledWith(filePath, JSON.stringify(PROFILE));
+      expect(JSON.parse(appendedLines.at(-1) ?? '')).toMatchObject({
+        event: `allocations ${String(filePath)}: plugin:busy-plugin 3 MB (75%), Obsidian 1 MB (25%)`
+      });
+      expect(showNotice).toHaveBeenCalledWith(`Allocation profile written to ${String(filePath)}. Allocated by: plugin:busy-plugin 3 MB (75%), Obsidian 1 MB (25%).`);
+      expect(startSampling).toHaveBeenCalledTimes(2);
+      expect(component.isAllocationSamplingActive()).toBe(true);
+      component.unload();
+    });
+
+    it('should log a profile it cannot write', async () => {
+      const { client } = createHeapProfilerClient();
+      const { component, fs } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      fs.writeFileSync.mockImplementation(() => {
+        throw new Error('read-only');
+      });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await component.writeAllocationProfile('manual')).toBeNull();
+      expect(console.error).toHaveBeenCalledWith('Could not write the allocation profile', expect.anything());
+      component.unload();
+    });
+
+    it('should write one profile at a time', async () => {
+      const { client } = createHeapProfilerClient();
+      const { component, fs } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      const [first, second] = await Promise.all([component.writeAllocationProfile('manual'), component.writeAllocationProfile('manual')]);
+      expect(first).not.toBeNull();
+      expect(second).toBeNull();
+      expect(fs.writeFileSync).toHaveBeenCalledOnce();
+      component.unload();
+    });
+
+    it('should write a profile at a warning crossing at most every 5 minutes', async () => {
+      const { client } = createHeapProfilerClient();
+      const { component, fs, heap, now } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      heap.usedBytes = 3 * GIGABYTE;
+      sampleNow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fs.writeFileSync).toHaveBeenCalledWith(expect.stringMatching(/-warning\.heapprofile$/), expect.any(String));
+
+      heap.usedBytes = GIGABYTE;
+      sampleNow();
+      heap.usedBytes = 3 * GIGABYTE;
+      sampleNow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fs.writeFileSync).toHaveBeenCalledOnce();
+
+      now.value += 300_000;
+      heap.usedBytes = GIGABYTE;
+      sampleNow();
+      heap.usedBytes = 3.8 * GIGABYTE;
+      sampleNow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fs.writeFileSync).toHaveBeenLastCalledWith(expect.stringMatching(/-critical\.heapprofile$/), expect.any(String));
+      component.unload();
     });
   });
 

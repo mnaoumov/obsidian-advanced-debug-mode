@@ -5,22 +5,32 @@ import type {
 } from 'obsidian';
 
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
-import { setTimeoutAsync } from '@mnaoumov/typescript-lib/async';
+import {
+  invokeAsyncSafely,
+  setTimeoutAsync
+} from '@mnaoumov/typescript-lib/async';
 
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
+import type { HeapProfilerClient } from './heap-profiler-client.ts';
 import type { MemorySample } from './memory-monitor.ts';
 
+import {
+  formatAllocationSummary,
+  summarizeAllocationsBySource
+} from './allocation-profile.ts';
 import {
   BYTES_IN_MEGABYTE,
   formatBytes,
   formatStatusBarText,
   formatTrailLine,
+  getAllocationProfileFileName,
   getExposedGc,
   getHeapGrowthPerMinute,
   getHeapSnapshotFileName,
   getHeapUsageInPercent,
   getMemoryLevel,
   hasEnoughDiskSpaceForSnapshot,
+  hasEnoughHeapHeadroomForSnapshot,
   MemoryHistory,
   MemoryLevel
 } from './memory-monitor.ts';
@@ -37,6 +47,8 @@ interface DesktopMemoryMonitorComponentConstructorParams {
   readonly defaultDiagnosticsFolder: string;
   readonly fs: NodeFs;
   readonly getResidentSetSizeInBytes: () => number;
+  // `null` where the sampling heap profiler cannot be reached.
+  readonly heapProfilerClient: HeapProfilerClient | null;
   readonly now: () => number;
   readonly onStatusBarClick: () => void;
   readonly path: NodePath;
@@ -47,7 +59,7 @@ interface DesktopMemoryMonitorComponentConstructorParams {
 }
 // The Node.js built-ins this component uses, narrowed to what it calls. The facade `require()`s them behind
 // `Platform.isDesktop` and hands them down, so no module reaches them through a static import.
-type NodeFs = Pick<typeof import('node:fs'), 'appendFileSync' | 'mkdirSync' | 'renameSync' | 'statfsSync' | 'statSync'>;
+type NodeFs = Pick<typeof import('node:fs'), 'appendFileSync' | 'mkdirSync' | 'renameSync' | 'statfsSync' | 'statSync' | 'writeFileSync'>;
 
 type NodePath = Pick<typeof import('node:path'), 'join'>;
 
@@ -64,6 +76,10 @@ const MILLISECONDS_IN_SECOND = 1000;
 // Lets a notice paint before a snapshot blocks the renderer for seconds or minutes.
 const PAINT_DELAY_IN_MILLISECONDS = 100;
 const STATUS_BAR_CLASS = 'advanced-debug-mode-memory-status';
+// The heap swings past the warning threshold every minute under churn, so an automatic profile is written at most this often.
+const AUTOMATIC_PROFILE_INTERVAL_IN_MILLISECONDS = 300_000;
+// How many sources the trail line names.
+const ALLOCATION_SUMMARY_SOURCE_COUNT = 8;
 
 export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readonly addStatusBarItem: () => HTMLElement;
@@ -71,8 +87,12 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readonly defaultDiagnosticsFolder: string;
   private readonly fs: NodeFs;
   private readonly getResidentSetSizeInBytes: () => number;
+  private readonly heapProfilerClient: HeapProfilerClient | null;
   private readonly history = new MemoryHistory(HISTORY_CAPACITY);
+  private isSamplingAllocations = false;
   private isTrailFailureLogged = false;
+  private isWritingAllocationProfile = false;
+  private lastAutomaticProfileAt: null | number = null;
   private lastCommand: null | RunningCommand = null;
   private lastLevel = MemoryLevel.Normal;
   private readonly now: () => number;
@@ -90,6 +110,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.defaultDiagnosticsFolder = params.defaultDiagnosticsFolder;
     this.fs = params.fs;
     this.getResidentSetSizeInBytes = params.getResidentSetSizeInBytes;
+    this.heapProfilerClient = params.heapProfilerClient;
     this.now = params.now;
     this.onStatusBarClick = params.onStatusBarClick;
     this.path = params.path;
@@ -120,6 +141,10 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     return this.path.join(this.getDiagnosticsFolder(), MEMORY_TRAIL_FILE_NAME);
   }
 
+  public isAllocationSamplingActive(): boolean {
+    return this.isSamplingAllocations;
+  }
+
   public override onload(): void {
     const settings = this.pluginSettingsComponent.settings;
     if (!settings.shouldMonitorMemory) {
@@ -144,6 +169,10 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     });
 
     this.sample(statusBarItem, 'start');
+    if (settings.shouldSampleAllocations) {
+      this.startAllocationSampling();
+    }
+
     this.registerInterval(window.setInterval(() => {
       this.sample(statusBarItem);
     }, settings.memorySampleIntervalInSeconds * MILLISECONDS_IN_SECOND));
@@ -163,6 +192,21 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       return null;
     }
 
+    const heapLimitBytes = this.v8.getHeapStatistics().heap_size_limit;
+    if (!hasEnoughHeapHeadroomForSnapshot(heapLimitBytes, usedHeapBytes)) {
+      // Writing the snapshot takes about the used heap again, so at this point it is what runs the renderer out of memory.
+      const headroom = formatBytes(heapLimitBytes - usedHeapBytes);
+      this.appendTrail(this.readSample(), `snapshot skipped: heap headroom ${headroom} is below the used heap ${formatBytes(usedHeapBytes)}`);
+      this.pluginNoticeComponent.showNotice(
+        `Heap snapshot skipped: only ${headroom} of heap headroom is left, and writing a snapshot of ${formatBytes(usedHeapBytes)} takes about that much again.${this.isSamplingAllocations ? ' Writing an allocation profile instead.' : ''}`
+      );
+      if (this.isSamplingAllocations) {
+        await this.writeAllocationProfile(reason);
+      }
+
+      return null;
+    }
+
     if (!hasEnoughDiskSpaceForSnapshot(freeBytes, usedHeapBytes)) {
       this.pluginNoticeComponent.showNotice(
         `Heap snapshot skipped: ${formatBytes(freeBytes)} free in ${folder}, with ${formatBytes(usedHeapBytes)} of heap to write.`
@@ -177,6 +221,48 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.appendTrail(this.readSample(), `snapshot ${writtenPath}`);
     this.pluginNoticeComponent.showNotice(`Heap snapshot written to ${writtenPath}. Open it in DevTools, Memory tab, Load.`);
     return writtenPath;
+  }
+
+  /**
+   * Writes what the sampler recorded since it started, or since the last profile, as a `.heapprofile` in the diagnostics
+   * folder, puts the allocated bytes per source in the trail, and starts the next window.
+   */
+  public async writeAllocationProfile(reason: string): Promise<null | string> {
+    // The automatic callers check that the sampler runs, so this is reached only from the command.
+    if (!this.heapProfilerClient || !this.isSamplingAllocations) {
+      this.pluginNoticeComponent.showNotice('The allocation sampler is not running. Turn on "Sample allocations" in the settings.');
+      return null;
+    }
+
+    if (this.isWritingAllocationProfile) {
+      return null;
+    }
+
+    this.isWritingAllocationProfile = true;
+    try {
+      const profile = await this.heapProfilerClient.stopSampling();
+      this.isSamplingAllocations = false;
+      this.startAllocationSampling();
+
+      const folder = this.getDiagnosticsFolder();
+      const filePath = this.path.join(folder, getAllocationProfileFileName(this.now(), reason));
+      this.fs.mkdirSync(folder, { recursive: true });
+      this.fs.writeFileSync(filePath, JSON.stringify(profile));
+      const totals = summarizeAllocationsBySource(profile);
+      const summary = formatAllocationSummary(totals, formatBytes, ALLOCATION_SUMMARY_SOURCE_COUNT);
+      this.appendTrail(this.readSample(), `allocations ${filePath}: ${summary}`);
+      console.warn(`Allocations by source, written to ${filePath}`, totals.map((total) => ({ allocated: formatBytes(total.bytes), source: total.source })));
+      if (reason === 'manual') {
+        this.pluginNoticeComponent.showNotice(`Allocation profile written to ${filePath}. Allocated by: ${summary}.`);
+      }
+
+      return filePath;
+    } catch (error) {
+      console.error('Could not write the allocation profile', { error });
+      return null;
+    } finally {
+      this.isWritingAllocationProfile = false;
+    }
   }
 
   private appendTrail(sample: MemorySample, $event?: string): void {
@@ -237,6 +323,21 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     });
   }
 
+  private maybeWriteAutomaticAllocationProfile(reason: string): void {
+    if (!this.isSamplingAllocations) {
+      return;
+    }
+
+    const now = this.now();
+    if (this.lastAutomaticProfileAt !== null && now - this.lastAutomaticProfileAt < AUTOMATIC_PROFILE_INTERVAL_IN_MILLISECONDS) {
+      return;
+    }
+
+    this.lastAutomaticProfileAt = now;
+    // `writeAllocationProfile` reports its own failures.
+    invokeAsyncSafely(() => this.writeAllocationProfile(reason));
+  }
+
   private onCritical(sample: MemorySample): void {
     this.logSuspects(sample, MemoryLevel.Critical);
     const settings = this.pluginSettingsComponent.settings;
@@ -245,6 +346,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       `Heap at ${getHeapUsageInPercent(sample).toFixed(0)}% of its limit (${formatBytes(sample.usedHeapBytes)}): Obsidian may crash.${shouldWriteSnapshot ? ' Writing a heap snapshot.' : ''} Details in the console.`
     );
     if (!shouldWriteSnapshot) {
+      this.maybeWriteAutomaticAllocationProfile('critical');
       return;
     }
 
@@ -254,6 +356,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
 
   private onWarning(sample: MemorySample): void {
     this.logSuspects(sample, MemoryLevel.Warning);
+    this.maybeWriteAutomaticAllocationProfile('warning');
     this.pluginNoticeComponent.showNotice(
       `Heap at ${getHeapUsageInPercent(sample).toFixed(0)}% of its limit (${formatBytes(sample.usedHeapBytes)}). Details in the console.`
     );
@@ -297,6 +400,38 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     }
 
     return sample;
+  }
+
+  private startAllocationSampling(): void {
+    const client = this.heapProfilerClient;
+    if (!client) {
+      console.warn('The allocation sampler cannot start: the sampling heap profiler is not reachable in this window.');
+      return;
+    }
+
+    client.startSampling().then(() => {
+      if (!this._loaded) {
+        client.stopSampling().catch((error: unknown) => {
+          console.error('Could not stop the allocation sampler', { error });
+        });
+        return;
+      }
+
+      this.isSamplingAllocations = true;
+    }).catch((error: unknown) => {
+      console.error('Could not start the allocation sampler', { error });
+    });
+
+    this.register(() => {
+      if (!this.isSamplingAllocations) {
+        return;
+      }
+
+      this.isSamplingAllocations = false;
+      client.stopSampling().catch((error: unknown) => {
+        console.error('Could not stop the allocation sampler', { error });
+      });
+    });
   }
 }
 

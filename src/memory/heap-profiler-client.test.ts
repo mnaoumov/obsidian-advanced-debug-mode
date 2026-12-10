@@ -1,0 +1,75 @@
+import type { Mock } from 'vitest';
+
+import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import {
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest';
+
+import {
+  createHeapProfilerClient,
+  DebuggerHeapProfilerClient
+} from './heap-profiler-client.ts';
+
+const PROFILE = { head: { callFrame: { functionName: '(root)', url: '' }, children: [], selfSize: 0 } };
+
+interface MockDebugger {
+  readonly attach: Mock<() => void>;
+  readonly detach: Mock<() => void>;
+  readonly isAttached: Mock<() => boolean>;
+  readonly sendCommand: Mock<(method: string, commandParams?: object) => Promise<unknown>>;
+}
+
+function createDebugger(isAttached: boolean): MockDebugger {
+  return {
+    attach: vi.fn<() => void>(),
+    detach: vi.fn<() => void>(),
+    isAttached: vi.fn<() => boolean>(() => isAttached),
+    sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>((method) => Promise.resolve(method === 'HeapProfiler.stopSampling' ? { profile: PROFILE } : {}))
+  };
+}
+
+describe('DebuggerHeapProfilerClient', () => {
+  it('should attach, sample with collected objects kept, and detach on stop', async () => {
+    const electronDebugger = createDebugger(false);
+    const client = new DebuggerHeapProfilerClient(electronDebugger);
+
+    await client.startSampling();
+    expect(electronDebugger.attach).toHaveBeenCalledOnce();
+    expect(electronDebugger.sendCommand).toHaveBeenCalledWith('HeapProfiler.enable');
+    expect(electronDebugger.sendCommand).toHaveBeenCalledWith('HeapProfiler.startSampling', {
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+      samplingInterval: 32_768
+    });
+
+    expect(await client.stopSampling()).toBe(PROFILE);
+    expect(electronDebugger.detach).toHaveBeenCalledOnce();
+  });
+
+  it('should leave a debugger someone else attached alone', async () => {
+    const electronDebugger = createDebugger(true);
+    const client = new DebuggerHeapProfilerClient(electronDebugger);
+
+    await client.startSampling();
+    await client.stopSampling();
+    expect(electronDebugger.attach).not.toHaveBeenCalled();
+    expect(electronDebugger.detach).not.toHaveBeenCalled();
+  });
+});
+
+describe('createHeapProfilerClient', () => {
+  it('should reach the debugger of the window web contents', () => {
+    const electronDebugger = createDebugger(false);
+    const win = castTo<Window>({ electron: { remote: { getCurrentWebContents: () => ({ debugger: electronDebugger }) } } });
+
+    expect(createHeapProfilerClient(win)).toBeInstanceOf(DebuggerHeapProfilerClient);
+  });
+
+  it('should return null without Electron', () => {
+    expect(createHeapProfilerClient(castTo<Window>({}))).toBeNull();
+    expect(createHeapProfilerClient(castTo<Window>({ electron: { remote: { getCurrentWebContents: () => ({}) } } }))).toBeNull();
+  });
+});

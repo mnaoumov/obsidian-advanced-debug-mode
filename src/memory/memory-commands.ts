@@ -58,3 +58,21 @@ export class TakeHeapSnapshotCommandHandler extends GlobalCommandHandler {
     await this.memoryMonitorComponent.getDesktopComponent()?.takeHeapSnapshot('manual');
   }
 }
+
+export class WriteAllocationProfileCommandHandler extends GlobalCommandHandler {
+  public constructor(private readonly memoryMonitorComponent: MemoryMonitorComponent) {
+    super({
+      icon: 'activity',
+      id: 'write-allocation-profile',
+      name: 'Write allocation profile now'
+    });
+  }
+
+  protected override canExecute(): boolean {
+    return this.memoryMonitorComponent.getDesktopComponent()?.isAllocationSamplingActive() ?? false;
+  }
+
+  protected override async execute(): Promise<void> {
+    await this.memoryMonitorComponent.getDesktopComponent()?.writeAllocationProfile('manual');
+  }
+}

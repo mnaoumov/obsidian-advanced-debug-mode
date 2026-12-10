@@ -13,12 +13,15 @@ import type { MemoryMonitorComponent } from './memory-monitor-component.ts';
 import {
   ForceGarbageCollectionCommandHandler,
   ShowMemoryHistoryCommandHandler,
-  TakeHeapSnapshotCommandHandler
+  TakeHeapSnapshotCommandHandler,
+  WriteAllocationProfileCommandHandler
 } from './memory-commands.ts';
 
 interface MockDesktop {
   readonly collectGarbage: ReturnType<typeof vi.fn>;
+  readonly isAllocationSamplingActive: ReturnType<typeof vi.fn>;
   readonly takeHeapSnapshot: ReturnType<typeof vi.fn>;
+  readonly writeAllocationProfile: ReturnType<typeof vi.fn>;
 }
 
 interface MockMemoryMonitor {
@@ -26,7 +29,12 @@ interface MockMemoryMonitor {
 }
 
 function createDesktop(): MockDesktop {
-  return { collectGarbage: vi.fn(), takeHeapSnapshot: vi.fn().mockResolvedValue('file') };
+  return {
+    collectGarbage: vi.fn(),
+    isAllocationSamplingActive: vi.fn(() => true),
+    takeHeapSnapshot: vi.fn().mockResolvedValue('file'),
+    writeAllocationProfile: vi.fn().mockResolvedValue('file')
+  };
 }
 
 function createMemoryMonitor(desktop: MockDesktop | null): MemoryMonitorComponent & MockMemoryMonitor {
@@ -54,6 +62,23 @@ describe('memory commands', () => {
     });
 
     expect(new TakeHeapSnapshotCommandHandler(createMemoryMonitor(null)).buildCommand().checkCallback?.(true)).toBe(false);
+  });
+
+  it('should write an allocation profile only while the sampler runs', async () => {
+    const desktop = createDesktop();
+    const command = new WriteAllocationProfileCommandHandler(createMemoryMonitor(desktop)).buildCommand();
+
+    expect(command.id).toBe('write-allocation-profile');
+    expect(command.name).toBe('Write allocation profile now');
+    expect(command.checkCallback?.(true)).toBe(true);
+    command.checkCallback?.(false);
+    await vi.waitFor(() => {
+      expect(desktop.writeAllocationProfile).toHaveBeenCalledWith('manual');
+    });
+
+    desktop.isAllocationSamplingActive.mockReturnValue(false);
+    expect(command.checkCallback?.(true)).toBe(false);
+    expect(new WriteAllocationProfileCommandHandler(createMemoryMonitor(null)).buildCommand().checkCallback?.(true)).toBe(false);
   });
 
   it('should show the memory history only on desktop', () => {

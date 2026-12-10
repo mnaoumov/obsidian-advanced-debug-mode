@@ -15,6 +15,7 @@
     "edgedriver",
     "esbuild",
     "geckodriver",
+    "heapprofile",
     "heapsnapshot",
     "Invocables",
     "jridgewell",

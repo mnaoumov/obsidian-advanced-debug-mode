@@ -417,6 +417,7 @@ describe('PluginSettingsTab', () => {
         'Desktop: Monitor memory': false,
         'Diagnostics folder': false,
         'Heap snapshot at the critical threshold': true,
+        'Sample allocations': true,
         'Sample interval': true,
         'Trail size limit': true,
         'Warning threshold': true,
