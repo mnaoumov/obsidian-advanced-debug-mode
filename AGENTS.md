@@ -34,6 +34,8 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
 | Store screenshots (Android) | `npm run capture:screenshots:android`   |
 | Branch gate                 | `npm run gate`                          |
 | Commit (wizard)             | `npm run commit`                        |
+| Release (on CI)             | `gh workflow run release.yml`           |
+| Release (local)             | `npm run release`                       |
 
 ## Architecture
 
