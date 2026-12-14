@@ -450,7 +450,8 @@ describe('PluginSettingsTab', () => {
       const { tab } = createPluginSettingsTab();
 
       const [row] = getGroup(tab, 'CPU profile').items;
-      expect(castTo<DisabledPredicateRow>(row).disabled()).toBe(Platform.isMobile);
+      // `Platform.isMobile` is false under jsdom.
+      expect(castTo<DisabledPredicateRow>(row).disabled()).toBe(false);
     });
   });
 

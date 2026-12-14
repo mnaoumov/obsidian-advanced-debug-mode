@@ -67,6 +67,21 @@ describe('CpuProfileModal', () => {
     expect(modal.contentEl.querySelector('table')).toBeNull();
   });
 
+  it('should show a share of 0% when the samples took no time', () => {
+    const modal = openModal({
+      profile: {
+        endTime: 0,
+        nodes: [{ callFrame: { functionName: 'onload', url: PLUGIN_URL }, id: 1 }],
+        samples: [1],
+        startTime: 0,
+        timeDeltas: [0]
+      }
+    });
+
+    const cells = [...modal.contentEl.querySelectorAll(':scope tbody td')].map((cell) => cell.textContent);
+    expect(cells).toEqual(['Known plugin', '0 ms', '0%', '0 ms']);
+  });
+
   it('should name the V8 internals row', () => {
     const modal = openModal({
       profile: {

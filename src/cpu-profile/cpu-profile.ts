@@ -29,21 +29,12 @@ export interface CpuProfileNode {
 /**
  * One row of the summary: a plugin, Obsidian's own code, the garbage collector, V8 and the browser, or anything else.
  */
-export interface CpuProfileRow {
-  readonly kind: CpuProfileRowKind;
-  // Only for a plugin row.
-  readonly pluginId: null | string;
-  // The time spent in this row's own code.
-  readonly selfTimeInMilliseconds: number;
-  // Only for a plugin row: the time with any of the plugin's functions on the stack, so it includes what the plugin
-  // called. `null` for the other rows.
-  readonly totalTimeInMilliseconds: null | number;
-}
+export type CpuProfileRow = NonPluginCpuProfileRow | PluginCpuProfileRow;
 
 /**
  * What the time of one row of the summary was spent in.
  */
-export type CpuProfileRowKind = 'garbageCollector' | 'obsidian' | 'other' | 'plugin' | 'program';
+export type CpuProfileRowKind = CpuProfileRow['kind'];
 
 /**
  * The CPU time of a profile, summed per plugin.
@@ -62,10 +53,33 @@ export interface CpuProfileSummary {
 export type FrameCategory = NonPluginFrameCategory | PluginFrameCategory;
 
 /**
+ * A row of the summary that is not a plugin.
+ */
+export interface NonPluginCpuProfileRow {
+  readonly kind: 'garbageCollector' | 'obsidian' | 'other' | 'program';
+  readonly pluginId: null;
+  // The time spent in this row's own code.
+  readonly selfTimeInMilliseconds: number;
+  readonly totalTimeInMilliseconds: null;
+}
+
+/**
  * A frame that belongs to no plugin.
  */
 export interface NonPluginFrameCategory {
   readonly kind: 'builtIn' | 'garbageCollector' | 'idle' | 'obsidian' | 'other' | 'program' | 'root';
+}
+
+/**
+ * A plugin's row of the summary.
+ */
+export interface PluginCpuProfileRow {
+  readonly kind: 'plugin';
+  readonly pluginId: string;
+  // The time spent in the plugin's own code.
+  readonly selfTimeInMilliseconds: number;
+  // The time with any of the plugin's functions on the stack, so it includes what the plugin called.
+  readonly totalTimeInMilliseconds: number;
 }
 
 /**
@@ -86,6 +100,18 @@ interface SelfTimeEntry {
   readonly kind: CpuProfileRowKind;
   readonly pluginId: null | string;
   readonly time: number;
+}
+
+interface TimedSample {
+  // In microseconds.
+  readonly duration: number;
+  readonly nodeId: number;
+}
+
+interface TimestampedSample {
+  readonly nodeId: number;
+  // In microseconds.
+  readonly timestamp: number;
 }
 
 const MICROSECONDS_PER_MILLISECOND = 1000;
@@ -156,19 +182,7 @@ export function getCpuProfileFileName(timestamp: number): string {
  * @returns One duration per sample.
  */
 export function getSampleDurations(profile: CpuProfile): number[] {
-  const samples = profile.samples ?? [];
-  const timeDeltas = profile.timeDeltas ?? [];
-  const timestamps: number[] = [];
-  let timestamp = profile.startTime;
-  for (let index = 0; index < samples.length; index++) {
-    timestamp += timeDeltas[index] ?? 0;
-    timestamps.push(timestamp);
-  }
-
-  return timestamps.map((sampleTimestamp, index) => {
-    const nextTimestamp = timestamps[index + 1] ?? profile.endTime;
-    return Math.max(0, nextTimestamp - sampleTimestamp);
-  });
+  return getTimedSamples(profile).map((sample) => sample.duration);
 }
 
 /**
@@ -232,11 +246,7 @@ export function summarizeCpuProfile(profile: CpuProfile): CpuProfileSummary {
   const selfTimes = new Map<string, SelfTimeEntry>();
   const totalTimes = new Map<string, number>();
   let idleTime = 0;
-  const samples = profile.samples ?? [];
-  const durations = getSampleDurations(profile);
-
-  for (const [index, nodeId] of samples.entries()) {
-    const duration = durations[index] ?? 0;
+  for (const { duration, nodeId } of getTimedSamples(profile)) {
     const category = getSelfCategory(nodeId);
     if (category.kind === 'idle') {
       idleTime += duration;
@@ -252,18 +262,22 @@ export function summarizeCpuProfile(profile: CpuProfile): CpuProfileSummary {
     }
   }
 
-  const rows: CpuProfileRow[] = [...selfTimes.values()].map((entry) => ({
-    kind: entry.kind,
-    pluginId: entry.pluginId,
-    selfTimeInMilliseconds: entry.time / MICROSECONDS_PER_MILLISECOND,
-    totalTimeInMilliseconds: entry.pluginId === null ? null : (totalTimes.get(entry.pluginId) ?? entry.time) / MICROSECONDS_PER_MILLISECOND
-  }));
-
-  // A plugin that only called others, and never ran its own code when a sample was taken, still gets a row.
-  for (const [pluginId, totalTime] of totalTimes) {
-    if (!selfTimes.has(`plugin:${pluginId}`)) {
-      rows.push({ kind: 'plugin', pluginId, selfTimeInMilliseconds: 0, totalTimeInMilliseconds: totalTime / MICROSECONDS_PER_MILLISECOND });
+  const rows: CpuProfileRow[] = [];
+  for (const entry of selfTimes.values()) {
+    if (entry.kind !== 'plugin') {
+      rows.push({ kind: entry.kind, pluginId: null, selfTimeInMilliseconds: entry.time / MICROSECONDS_PER_MILLISECOND, totalTimeInMilliseconds: null });
     }
+  }
+
+  // A plugin's self time is on its own stack, so every plugin with self time has a total. A plugin that only called
+  // others, and never ran its own code when a sample was taken, still gets a row.
+  for (const [pluginId, totalTime] of totalTimes) {
+    rows.push({
+      kind: 'plugin',
+      pluginId,
+      selfTimeInMilliseconds: (selfTimes.get(`plugin:${pluginId}`)?.time ?? 0) / MICROSECONDS_PER_MILLISECOND,
+      totalTimeInMilliseconds: totalTime / MICROSECONDS_PER_MILLISECOND
+    });
   }
 
   rows.sort((a, b) => b.selfTimeInMilliseconds - a.selfTimeInMilliseconds || (b.totalTimeInMilliseconds ?? 0) - (a.totalTimeInMilliseconds ?? 0));
@@ -283,6 +297,21 @@ function decodePluginId(encodedPluginId: string): string {
   } catch {
     return encodedPluginId;
   }
+}
+
+function getTimedSamples(profile: CpuProfile): TimedSample[] {
+  const timeDeltas = profile.timeDeltas ?? [];
+  const timestampedSamples: TimestampedSample[] = [];
+  let timestamp = profile.startTime;
+  for (const [index, nodeId] of (profile.samples ?? []).entries()) {
+    timestamp += timeDeltas[index] ?? 0;
+    timestampedSamples.push({ nodeId, timestamp });
+  }
+
+  return timestampedSamples.map((sample, index) => {
+    const nextTimestamp = timestampedSamples[index + 1]?.timestamp ?? profile.endTime;
+    return { duration: Math.max(0, nextTimestamp - sample.timestamp), nodeId: sample.nodeId };
+  });
 }
 
 function toRowKey(category: FrameCategory): RowKey {

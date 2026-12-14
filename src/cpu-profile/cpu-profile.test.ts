@@ -48,6 +48,10 @@ describe('getSampleDurations', () => {
     expect(getSampleDurations({ endTime: 100, nodes: [], samples: [1, 1, 1], startTime: 0, timeDeltas: [10, 20, 30] })).toEqual([20, 30, 40]);
   });
 
+  it('should read a missing time delta as no time since the previous sample', () => {
+    expect(getSampleDurations({ endTime: 100, nodes: [], samples: [1, 1], startTime: 0, timeDeltas: [10] })).toEqual([0, 90]);
+  });
+
   it('should read a profile with no samples as empty', () => {
     expect(getSampleDurations({ endTime: 100, nodes: [], startTime: 0 })).toEqual([]);
   });
@@ -109,6 +113,18 @@ describe('summarizeCpuProfile', () => {
     });
 
     expect(summary.rows).toEqual([{ kind: 'other', pluginId: null, selfTimeInMilliseconds: 3, totalTimeInMilliseconds: null }]);
+  });
+
+  it('should charge a built-in at the top of the tree to other', () => {
+    const summary = summarizeCpuProfile({
+      endTime: 1000,
+      nodes: [node(1, 'now', '')],
+      samples: [1],
+      startTime: 0,
+      timeDeltas: [0]
+    });
+
+    expect(summary.rows).toEqual([{ kind: 'other', pluginId: null, selfTimeInMilliseconds: 1, totalTimeInMilliseconds: null }]);
   });
 
   it('should give a row to a plugin that only called other code', () => {

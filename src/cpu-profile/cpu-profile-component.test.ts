@@ -94,7 +94,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     getDebugger: (): null | RendererDebugger => options.hasDebugger === false ? null : rendererDebugger,
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
     pluginSettingsComponent,
-    ...options.writer === 'default' ? {} : { writer: options.writer === undefined ? { write } : options.writer }
+    ...(options.writer !== 'default' && { writer: options.writer === undefined ? { write } : options.writer })
   });
 
   return { component, hide, noticeFragments, rendererDebugger, showNotice, write };
@@ -204,7 +204,7 @@ describe('CpuProfileComponent', () => {
       const recording = await promise;
 
       expect(recording?.filePath).toBe(join(folder, 'cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile'));
-      expect(JSON.parse(readFileSync(recording?.filePath ?? '', 'utf8'))).toEqual(PROFILE);
+      expect(JSON.parse(readFileSync(recording?.filePath ?? '', 'utf-8'))).toEqual(PROFILE);
     } finally {
       rmSync(folder, { force: true, recursive: true });
     }
@@ -239,5 +239,15 @@ describe('CpuProfileComponent', () => {
     await promise;
     component.openLastRecording();
     expect(CpuProfileModal.prototype.open).toHaveBeenCalledOnce();
+  });
+
+  it('should read the window\'s debugger by default, which jsdom does not have', () => {
+    const component = new CpuProfileComponent({
+      app: castTo<App>({}),
+      pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
+      pluginSettingsComponent: castTo<PluginSettingsComponent>({})
+    });
+
+    expect(component.canRecord()).toBe(false);
   });
 });

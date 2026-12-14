@@ -85,7 +85,7 @@ export class CpuProfileModal extends Modal {
         return 'Obsidian';
       }
       case 'plugin': {
-        return this.cpuProfileComponent.getPluginName(row.pluginId ?? '');
+        return this.cpuProfileComponent.getPluginName(row.pluginId);
       }
       case 'program': {
         return 'Browser and V8 internals';
