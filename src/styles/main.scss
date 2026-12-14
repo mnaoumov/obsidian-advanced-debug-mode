@@ -78,7 +78,8 @@
   }
 }
 
-.advanced-debug-mode-memory-history {
+.advanced-debug-mode-memory-history,
+.advanced-debug-mode-cpu-profile {
   table {
     font-size: var(--font-ui-smaller);
     font-variant-numeric: tabular-nums;

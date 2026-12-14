@@ -76,7 +76,7 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
         return DELAY_VALIDATION_MESSAGE;
       }
     });
-    for (const propertyName of ['memorySampleIntervalInSeconds', 'memoryTrailMaxSizeInMegabytes'] as const) {
+    for (const propertyName of ['cpuProfileDurationInSeconds', 'memorySampleIntervalInSeconds', 'memoryTrailMaxSizeInMegabytes'] as const) {
       this.registerValidator(propertyName, (value): MaybeReturn<string> => {
         if (!isValidPositiveNumber(value)) {
           return 'The value must be a number greater than 0';

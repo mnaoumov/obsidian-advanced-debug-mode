@@ -13,7 +13,7 @@ A **freeze** is a frame, or a task where frames are not reported, that kept Obsi
 
 > [!WARNING] Plugin code is not attributed
 >
-> Chromium does not name the script behind a frame when that script is a plugin's: both of Obsidian's plugin loaders name a plugin's code `plugin:<id>`, and Chromium leaves code under such a URL out of its report. So a freeze caused by a plugin shows as **Not attributed**. Read it beside the **Activity**, or record a CPU profile in DevTools (**Performance** panel) while you reproduce it, to find the plugin.
+> Chromium does not name the script behind a frame when that script is a plugin's: both of Obsidian's plugin loaders name a plugin's code `plugin:<id>`, and Chromium leaves code under such a URL out of its report. So a freeze caused by a plugin shows as **Not attributed**. Read it beside the **Activity**, or run `Record CPU profile` while you reproduce it, which sums the CPU time per plugin ([11 CPU profile](<./11 CPU profile.md>)).
 
 On iOS and iPadOS the monitor records nothing: Safari's engine reports neither `long-animation-frame` nor `longtask`. Desktop and Android report them.
 
