@@ -196,6 +196,7 @@ Until 1.11.3 the async capture used `async_hooks.createHook`, and while it was o
 - **Neither client disables its domain on the way out**; the detach does that, and `Profiler.disable` on a debugger someone else holds would be a side effect for them.
 - **Plugin frames are classified by URL, as in the allocation profile**: the protocol loader's `app://obsidian.md/_plugin/<hash>/<folder>?id=<id>` and the `eval` fallback's `plugin:<id>`. Probed on 2026-12-08 in a harness-owned desktop Obsidian: the debugger attaches with protocol `1.3` while DevTools is open, and `Profiler.stop` returns the `.cpuprofile` shape DevTools' **Load profile** reads.
 - **A built-in function's self time goes to its nearest scripted caller**, as the notice source skips natives: a plugin spinning on `performance.now()` is charged for it, not `Other scripts`.
+- **The desktop integration test is the only check that a real recording works end to end**: it loads a probe plugin that is busy 50 ms of every 100 ms, runs `Record CPU profile` for 2 s, and asserts the summary gives `CPU probe` its own row and the saved `.cpuprofile` names a frame with `id=advanced-debug-mode-cpu-probe`. If Obsidian ever renames plugin scripts again, this test fails before users see every plugin's time charged to `Obsidian`.
 
 ### Freezes cannot be attributed to a plugin: Chromium drops `plugin:` scripts from `long-animation-frame` entries
 
