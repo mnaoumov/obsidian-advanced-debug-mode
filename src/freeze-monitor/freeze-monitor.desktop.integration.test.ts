@@ -41,7 +41,10 @@ describe('Freeze monitor', () => {
     const trailPath = join(folder, 'freeze-trail.jsonl');
 
     function readTrail(): TrailRecord[] {
-      return existsSync(trailPath) ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord) : [];
+      // The freeze profiler writes its own `cpu-profile` lines into the same trail.
+      return existsSync(trailPath)
+        ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord).filter((record) => record.entryType !== 'cpu-profile')
+        : [];
     }
 
     try {
@@ -74,7 +77,8 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
       const statusBarText = await pollInObsidian({
         poll: () => document.querySelector('.advanced-debug-mode-freeze-status')?.textContent ?? '',
         timeoutInMilliseconds: FREEZE_TIMEOUT_IN_MILLISECONDS,
-        until: () => readTrail().some((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS)
+        // The status bar is read before the trail, so both must show the freeze in the same round.
+        until: (polledText) => polledText.includes('longest') && readTrail().some((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS)
       });
 
       const probeRecord = readTrail().find((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS);

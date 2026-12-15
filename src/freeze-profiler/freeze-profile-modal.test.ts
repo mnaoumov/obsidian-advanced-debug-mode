@@ -1,0 +1,96 @@
+import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { App } from 'obsidian';
+import {
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest';
+
+import type {
+  BlockedTimeTotals,
+  FreezeProfileRecord
+} from './freeze-blame.ts';
+import type {
+  FreezeProfilerComponent,
+  FreezeProfilerOverhead
+} from './freeze-profiler-component.ts';
+
+import { FreezeProfileModal } from './freeze-profile-modal.ts';
+
+interface OpenModalParams {
+  readonly isRunning?: boolean;
+  readonly overhead?: FreezeProfilerOverhead;
+  readonly records?: readonly FreezeProfileRecord[];
+  readonly totals?: BlockedTimeTotals;
+}
+
+const PLUGIN = { kind: 'plugin', pluginId: 'blocky' } as const;
+
+const RECORD: FreezeProfileRecord = {
+  activity: 'command app:reload 3s ago',
+  analysis: {
+    blockedTimeInMilliseconds: 2000,
+    durationInMilliseconds: 10_000,
+    freezes: [{ credits: [{ culprit: PLUGIN, timeInMilliseconds: 2000 }], durationInMilliseconds: 2000, startOffsetInMilliseconds: 0 }],
+    garbageCollectionInMilliseconds: 0,
+    shares: [{ culprit: PLUGIN, garbageCollectionInMilliseconds: 0, heaviestStack: ['block plugin:blocky', 'tick app.js:1'], ownTimeInMilliseconds: 2000 }]
+  },
+  overheadInMilliseconds: 40,
+  profileFilePath: '/tmp/freeze-profile.cpuprofile',
+  timestamp: Date.UTC(2026, 11, 14, 16, 0, 0)
+};
+
+interface OpenedModal {
+  readonly copyReport: ReturnType<typeof vi.fn>;
+  readonly modal: FreezeProfileModal;
+}
+
+function openModal(params: OpenModalParams = {}): OpenedModal {
+  const copyReport = vi.fn(() => noopAsync());
+  const modal = new FreezeProfileModal({
+    app: new App(),
+    freezeProfilerComponent: castTo<FreezeProfilerComponent>({
+      copyReport,
+      getOverhead: () => params.overhead ?? { overheadInMilliseconds: 0, recordedInMilliseconds: 0, segmentCount: 0 },
+      getPluginName: (pluginId: string) => pluginId === 'blocky' ? 'Blocky' : null,
+      getRecords: () => params.records ?? [],
+      getTotals: () => params.totals ?? { blockedTimeInMilliseconds: 0, culprits: [] },
+      getWindowInMilliseconds: () => 60_000,
+      isRunning: () => params.isRunning ?? true
+    })
+  });
+  modal.onOpen();
+  return { copyReport, modal };
+}
+
+describe('FreezeProfileModal', () => {
+  it('should say when nothing is recorded yet, or the profiler is not running', () => {
+    expect(openModal().modal.contentEl.textContent).toContain('No freezes recorded yet.');
+    expect(openModal({ isRunning: false }).modal.contentEl.textContent).toContain('The freeze profiler is not running');
+    expect(openModal().modal.contentEl.querySelector('ul')).toBeNull();
+    expect(openModal().modal.contentEl.textContent).toContain('0.00% of the time');
+  });
+
+  it('should list the totals, the cost and each segment with its stacks', () => {
+    const { copyReport, modal } = openModal({
+      overhead: { overheadInMilliseconds: 80, recordedInMilliseconds: 20_000, segmentCount: 2 },
+      records: [RECORD, { ...RECORD, activity: '', profileFilePath: null }],
+      totals: { blockedTimeInMilliseconds: 4000, culprits: [{ culprit: PLUGIN, timeInMilliseconds: 4000 }] }
+    });
+    const text = modal.contentEl.textContent;
+
+    expect(text).toContain('Blocked for 4.0 of the last 60 s.');
+    expect(text).toContain('Blocky (blocky): 4.0 s');
+    expect(text).toContain('The profiler\'s own cost: 80 ms over 2 segment(s) of 20 s, 0.40% of the time');
+    expect(modal.contentEl.querySelectorAll('h4')).toHaveLength(2);
+    expect(modal.contentEl.querySelector('summary')?.textContent).toBe('Blocky (blocky) 2 s, 100%');
+    expect(modal.contentEl.querySelector('pre')?.textContent).toBe('at block plugin:blocky\nat tick app.js:1');
+    expect(text.match(/Last activity/g)).toHaveLength(1);
+    expect(text.match(/\/tmp\/freeze-profile\.cpuprofile/g)).toHaveLength(1);
+
+    modal.contentEl.querySelector('button')?.click();
+    expect(copyReport).toHaveBeenCalledOnce();
+  });
+});

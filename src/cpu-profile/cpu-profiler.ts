@@ -4,7 +4,11 @@
 import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
 import type { CpuProfile } from './cpu-profile.ts';
 
+import { withExclusiveProfiler } from '../diagnostics/profiler-lease.ts';
 import { acquireDebuggerAttachment } from '../diagnostics/renderer-debugger.ts';
+
+// V8's own default, set again because the session keeps the interval the freeze profiler last set.
+const DEFAULT_SAMPLING_INTERVAL_IN_MICROSECONDS = 1000;
 
 interface ProfilerStopResult {
   readonly profile: CpuProfile;
@@ -29,18 +33,22 @@ interface RecordCpuProfileParams {
  */
 export async function recordCpuProfile(params: RecordCpuProfileParams): Promise<CpuProfile> {
   const { debugger: cdp, durationInMilliseconds, signal } = params;
-  const releaseAttachment = acquireDebuggerAttachment(cdp);
+  // The freeze profiler, when it runs, records on the same session at a coarser interval, so it steps aside here.
+  return withExclusiveProfiler(cdp, async () => {
+    const releaseAttachment = acquireDebuggerAttachment(cdp);
 
-  try {
-    await cdp.sendCommand('Profiler.enable');
-    await cdp.sendCommand('Profiler.start');
-    // An abort only ends the wait early, so the profile recorded up to then is still returned.
-    await waitOrAbort(durationInMilliseconds, signal);
-    const result = await cdp.sendCommand('Profiler.stop') as ProfilerStopResult;
-    return result.profile;
-  } finally {
-    releaseAttachment();
-  }
+    try {
+      await cdp.sendCommand('Profiler.enable');
+      await cdp.sendCommand('Profiler.setSamplingInterval', { interval: DEFAULT_SAMPLING_INTERVAL_IN_MICROSECONDS });
+      await cdp.sendCommand('Profiler.start');
+      // An abort only ends the wait early, so the profile recorded up to then is still returned.
+      await waitOrAbort(durationInMilliseconds, signal);
+      const result = await cdp.sendCommand('Profiler.stop') as ProfilerStopResult;
+      return result.profile;
+    } finally {
+      releaseAttachment();
+    }
+  });
 }
 
 async function waitOrAbort(durationInMilliseconds: number, signal: AbortSignal): Promise<void> {

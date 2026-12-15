@@ -8,6 +8,17 @@ import type { Mock } from 'vitest';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import {
+  mkdtempSync,
+  readFileSync,
+  rmSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  Component,
+  Platform
+} from 'obsidian';
+import {
   afterEach,
   describe,
   expect,
@@ -15,6 +26,10 @@ import {
   vi
 } from 'vitest';
 
+import type {
+  FreezeProfilerComponent,
+  FreezeProfilerHost
+} from '../freeze-profiler/freeze-profiler-component.ts';
 import type { PluginSettings } from '../settings/plugin-settings.ts';
 import type {
   FreezeTrailWriter,
@@ -23,11 +38,16 @@ import type {
 } from './freeze-monitor-component.ts';
 
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
+import { FreezeHistoryModal } from './freeze-history-modal.ts';
 import { FreezeMonitorComponent } from './freeze-monitor-component.ts';
 import { FreezeEntryType } from './freeze-monitor.ts';
 
 const START_TIME = Date.UTC(2026, 11, 8, 12, 0, 0);
 const PERFORMANCE_NOW = 10_000;
+
+interface FakeEntryList {
+  readonly getEntries: () => unknown[];
+}
 
 interface Harness {
   readonly appendedLines: string[];
@@ -37,10 +57,15 @@ interface Harness {
   readonly emit: (entries: readonly ObservedPerformanceEntry[]) => void;
   readonly executeCommandMock: Mock<(command: Command) => boolean>;
   readonly observe: Mock;
+  readonly pluginSettingsComponent: PluginSettingsComponent;
   readonly statusBarItem: HTMLElement;
 }
 
 interface HarnessOptions {
+  readonly createFreezeProfiler?: (host: FreezeProfilerHost) => FreezeProfilerComponent;
+  readonly diagnosticsFolder?: string;
+  // `default` leaves the trail writer out, so the component builds its own.
+  readonly isDefaultTrailWriter?: boolean;
   readonly settings?: Partial<PluginSettings>;
   readonly supportedEntryTypes?: readonly string[];
   readonly trailWriter?: FreezeTrailWriter | null;
@@ -57,6 +82,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
   vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
     ...pluginSettingsComponent.defaultSettings,
+    memoryDiagnosticsFolder: options.diagnosticsFolder ?? '',
     shouldMonitorFreezes: true,
     ...options.settings
   });
@@ -87,12 +113,13 @@ function createHarness(options: HarnessOptions = {}): Harness {
   document.body.append(statusBarItem);
   const component = new FreezeMonitorComponent({
     addStatusBarItem: (): HTMLElement => statusBarItem,
-    app: castTo<App>({ commands, plugins: { manifests: { known: { name: 'Known' } } } }),
+    app: castTo<App>({ commands, plugins: { manifests: { known: { name: 'Known' } } }, vault: { getName: (): string => 'Vault' } }),
+    ...(options.createFreezeProfiler && { createFreezeProfiler: options.createFreezeProfiler }),
     now: (): number => START_TIME,
     performanceNow: (): number => PERFORMANCE_NOW,
     performanceObserverApi,
     pluginSettingsComponent,
-    trailWriter
+    ...(!options.isDefaultTrailWriter && { trailWriter })
   });
 
   return {
@@ -105,6 +132,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     },
     executeCommandMock: commands.executeCommand,
     observe,
+    pluginSettingsComponent,
     statusBarItem
   };
 }
@@ -209,10 +237,145 @@ describe('FreezeMonitorComponent', () => {
 
     component.load();
     emit([{ duration: 400, scripts: [], startTime: 0 }]);
-    emit([{ duration: 500, scripts: [], startTime: 0 }]);
+    // An entry with no `scripts` and no `blockingDuration` reads as none.
+    emit([{ duration: 500, startTime: 0 }]);
     expect(error).toHaveBeenCalledOnce();
     expect(component.getHistory()).toHaveLength(2);
     component.unload();
+  });
+
+  it('should run the freeze profiler as a child while it is on, keeping one instance across reloads', () => {
+    const freezeProfiler = new Component();
+    const createFreezeProfiler = vi.fn(() => castTo<FreezeProfilerComponent>(freezeProfiler));
+    const { component } = createHarness({ createFreezeProfiler });
+
+    expect(component.getFreezeProfiler()).toBeNull();
+    component.load();
+    expect(createFreezeProfiler).toHaveBeenCalledWith(component);
+    expect(component.getFreezeProfiler()).toBe(freezeProfiler);
+    component.unload();
+    expect(component.getFreezeProfiler()).toBeNull();
+    component.load();
+    expect(createFreezeProfiler).toHaveBeenCalledOnce();
+    expect(component.getFreezeProfiler()).toBe(freezeProfiler);
+    component.unload();
+
+    const off = createHarness({ createFreezeProfiler, settings: { shouldProfileFreezes: false } });
+    off.component.load();
+    expect(off.component.getFreezeProfiler()).toBeNull();
+    off.component.unload();
+  });
+
+  it('should give the last command as the activity, and nothing before one', () => {
+    const { commands, component } = createHarness();
+    component.load();
+    expect(component.getActivity()).toBe('');
+    commands.executeCommand(castTo<Command>({ id: 'app:reload' }));
+    expect(component.getActivity()).toBe('command app:reload 0s ago');
+    component.unload();
+  });
+
+  it('should write the trail into the diagnostics folder on desktop, and nowhere off it', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'freeze-trail-test-'));
+    try {
+      const { component, emit } = createHarness({ diagnosticsFolder: folder, isDefaultTrailWriter: true });
+      component.load();
+      emit([{ duration: 400, scripts: [], startTime: 0 }]);
+      expect(component.getTrailFilePath()).toBe(join(folder, 'freeze-trail.jsonl'));
+      expect(JSON.parse(readFileSync(join(folder, 'freeze-trail.jsonl'), 'utf-8'))).toMatchObject({ durationInMilliseconds: 400 });
+      component.unload();
+    } finally {
+      rmSync(folder, { force: true, recursive: true });
+    }
+
+    const isDesktop = Platform.isDesktop;
+    Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: false });
+    try {
+      const { component } = createHarness({ isDefaultTrailWriter: true });
+      expect(component.getTrailFilePath()).toBeNull();
+    } finally {
+      Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: isDesktop });
+    }
+  });
+
+  it('should open the history from the status bar', () => {
+    const open = vi.spyOn(FreezeHistoryModal.prototype, 'open').mockImplementation(() => undefined);
+    const { component, statusBarItem } = createHarness();
+    component.load();
+    statusBarItem.click();
+    expect(open).toHaveBeenCalledOnce();
+    component.unload();
+  });
+
+  it('should reload on a settings save and a later settings load, but not on the initial load', async () => {
+    const { component, observe, pluginSettingsComponent } = createHarness();
+    const listeners = new Map<string, (...arguments_: unknown[]) => Promise<void>>();
+    const originalOn = castTo<(...arguments_: unknown[]) => unknown>(pluginSettingsComponent.on).bind(pluginSettingsComponent);
+    vi.spyOn(pluginSettingsComponent, 'on').mockImplementation(castTo<PluginSettingsComponent['on']>((name: string, callback: (...arguments_: unknown[]) => Promise<void>) => {
+      listeners.set(name, callback);
+      return originalOn(name, callback);
+    }));
+    component.load();
+    expect(observe).toHaveBeenCalledOnce();
+
+    await listeners.get('loadSettings')?.({}, true);
+    expect(observe).toHaveBeenCalledOnce();
+    await listeners.get('loadSettings')?.({}, false);
+    expect(observe).toHaveBeenCalledTimes(2);
+    await listeners.get('saveSettings')?.();
+    expect(observe).toHaveBeenCalledTimes(3);
+    component.unload();
+  });
+
+  it('should read the browser\'s PerformanceObserver and the clocks by default', () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    const observerCallbacks: ((list: FakeEntryList) => void)[] = [];
+    class FakePerformanceObserver {
+      public static readonly supportedEntryTypes = ['longtask'];
+      public readonly disconnect = disconnect;
+      public readonly observe = observe;
+      public constructor(callback: (list: FakeEntryList) => void) {
+        observerCallbacks.push(callback);
+      }
+    }
+    vi.stubGlobal('PerformanceObserver', FakePerformanceObserver);
+    try {
+      const { pluginSettingsComponent } = createHarness();
+      const component = new FreezeMonitorComponent({
+        addStatusBarItem: (): HTMLElement => createDiv(),
+        app: castTo<App>({ commands: { executeCommand: vi.fn() }, plugins: { manifests: {} } }),
+        pluginSettingsComponent,
+        trailWriter: null
+      });
+      component.load();
+      expect(observe).toHaveBeenCalledWith({ type: 'longtask' });
+      observerCallbacks[0]?.({ getEntries: () => [{ duration: 400, startTime: 0 }] });
+      expect(component.getHistory()).toHaveLength(1);
+      component.unload();
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'PerformanceObserver');
+    Reflect.deleteProperty(window, 'PerformanceObserver');
+    try {
+      const { pluginSettingsComponent } = createHarness();
+      const withoutApi = new FreezeMonitorComponent({
+        addStatusBarItem: (): HTMLElement => createDiv(),
+        app: castTo<App>({ commands: { executeCommand: vi.fn() } }),
+        pluginSettingsComponent,
+        trailWriter: null
+      });
+      withoutApi.load();
+      expect(withoutApi.getObservedEntryType()).toBeNull();
+      withoutApi.unload();
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, 'PerformanceObserver', originalDescriptor);
+      }
+    }
   });
 
   it('should name a plugin by its manifest', () => {

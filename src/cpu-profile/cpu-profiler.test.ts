@@ -50,7 +50,7 @@ describe('recordCpuProfile', () => {
 
     await expect(promise).resolves.toBe(PROFILE);
     expect(cdp.attach).toHaveBeenCalledWith('1.3');
-    expect(cdp.sendCommand.mock.calls.map(([method]) => method)).toEqual(['Profiler.enable', 'Profiler.start', 'Profiler.stop']);
+    expect(cdp.sendCommand.mock.calls.map(([method]) => method)).toEqual(['Profiler.enable', 'Profiler.setSamplingInterval', 'Profiler.start', 'Profiler.stop']);
     expect(cdp.detach).toHaveBeenCalledOnce();
   });
 
