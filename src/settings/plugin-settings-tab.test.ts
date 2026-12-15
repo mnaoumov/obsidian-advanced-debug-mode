@@ -466,6 +466,9 @@ describe('PluginSettingsTab', () => {
       expect(getDisabledStates()).toEqual({
         'Freeze threshold': true,
         'Monitor freezes': false,
+        'Name the plugin behind freezes': true,
+        'Notice after blocked seconds': true,
+        'Notice cooldown': true,
         'Write the freeze trail': true
       });
 

@@ -1,0 +1,363 @@
+import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
+import type { App } from 'obsidian';
+import type { Mock } from 'vitest';
+
+import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Platform } from 'obsidian';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest';
+
+import type { CpuProfile } from '../cpu-profile/cpu-profile.ts';
+import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
+import type { PluginSettings } from '../settings/plugin-settings.ts';
+import type { FreezeProfileWriter } from './freeze-profiler-component.ts';
+
+import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
+import { FreezeProfileModal } from './freeze-profile-modal.ts';
+import { FreezeProfilerComponent } from './freeze-profiler-component.ts';
+
+const START = Date.parse('2026-12-14T16:00:00.000Z');
+const SEGMENT = 10_000;
+
+const BUSY_PROFILE: CpuProfile = {
+  endTime: 1_000_000,
+  nodes: [
+    { callFrame: { functionName: '(root)', url: '' }, children: [2, 3], id: 1 },
+    { callFrame: { functionName: '(idle)', url: '' }, id: 2 },
+    { callFrame: { functionName: 'block', url: 'app://obsidian.md/_plugin/abc/blocky?id=blocky' }, id: 3 }
+  ],
+  // 500 ms blocked, then 500 ms idle.
+  samples: [3, 2],
+  startTime: 0,
+  timeDeltas: [0, 500_000]
+};
+
+const IDLE_PROFILE: CpuProfile = { ...BUSY_PROFILE, samples: [2], timeDeltas: [0] };
+
+interface Harness {
+  readonly appendedLines: string[];
+  readonly component: FreezeProfilerComponent;
+  readonly profiles: CpuProfile[];
+  readonly rendererDebugger: MockRendererDebugger;
+  readonly showNotice: Mock;
+  readonly write: Mock<(fileName: string, profile: CpuProfile) => string>;
+  readonly writeClipboard: Mock<(text: string) => Promise<void>>;
+}
+
+interface HarnessOptions {
+  readonly diagnosticsFolder?: string;
+  readonly hasDebugger?: boolean;
+  readonly settings?: Partial<PluginSettings>;
+  // `default` leaves the writer out, so the component builds its own.
+  readonly writer?: 'default' | FreezeProfileWriter | null;
+}
+
+type MockRendererDebugger = MockSendCommand & RendererDebugger;
+
+interface MockSendCommand {
+  readonly sendCommand: Mock<(method: string) => Promise<unknown>>;
+}
+
+function createHarness(options: HarnessOptions = {}): Harness {
+  const pluginSettingsComponent = new PluginSettingsComponent({
+    dataHandler: { loadData: vi.fn().mockResolvedValue(null), saveData: vi.fn().mockResolvedValue(undefined) },
+    pluginEventSource: strictProxy<PluginEventSource>({})
+  });
+  vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
+    ...pluginSettingsComponent.defaultSettings,
+    freezeNoticeBlockedSeconds: 0.5,
+    memoryDiagnosticsFolder: options.diagnosticsFolder ?? '',
+    ...options.settings
+  });
+
+  // The profile each `Profiler.stop` hands over, in order; idle once they run out.
+  const profiles: CpuProfile[] = [];
+  let isAttached = false;
+  const rendererDebugger = {
+    attach: (): void => {
+      isAttached = true;
+    },
+    detach: (): void => {
+      isAttached = false;
+    },
+    isAttached: (): boolean => isAttached,
+    sendCommand: vi.fn((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: profiles.shift() ?? IDLE_PROFILE } : {}))
+  };
+
+  const showNotice = vi.fn(() => ({ hide: vi.fn() }));
+  const write = vi.fn<(fileName: string, profile: CpuProfile) => string>((fileName) => `/tmp/${fileName}`);
+  const writeClipboard = vi.fn<(text: string) => Promise<void>>(() => noopAsync());
+  const appendedLines: string[] = [];
+
+  const component = new FreezeProfilerComponent({
+    app: castTo<App>({ plugins: { manifests: { blocky: { name: 'Blocky' } } }, vault: { getName: () => 'Vault' } }),
+    getDebugger: (): null | RendererDebugger => options.hasDebugger === false ? null : rendererDebugger,
+    host: {
+      appendTrailLine: (line: string): void => {
+        appendedLines.push(line);
+      },
+      getActivity: (): string => 'command app:reload 5s ago'
+    },
+    now: (): number => Date.now(),
+    performanceNow: (): number => 0,
+    pluginId: 'advanced-debug-mode',
+    pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
+    pluginSettingsComponent,
+    writeClipboard,
+    ...(options.writer !== 'default' && { writer: options.writer === undefined ? { write } : options.writer })
+  });
+
+  return { appendedLines, component, profiles, rendererDebugger, showNotice, write, writeClipboard };
+}
+
+function getNoticeFragment(showNotice: Mock): DocumentFragment {
+  return castTo<DocumentFragment>(showNotice.mock.calls[0]?.[0]);
+}
+
+describe('FreezeProfilerComponent', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(FreezeProfileModal.prototype, 'open').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('should record segments, write the freezes to the trail, save one profile and name the culprit once', async () => {
+    const { appendedLines, component, profiles, showNotice, write } = createHarness();
+    profiles.push(BUSY_PROFILE, IDLE_PROFILE, BUSY_PROFILE);
+
+    component.load();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(component.isRunning()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(appendedLines).toHaveLength(1);
+    expect(JSON.parse(appendedLines[0] ?? '')).toMatchObject({
+      activity: 'command app:reload 5s ago',
+      blockedTimeInMilliseconds: 500,
+      entryType: 'cpu-profile',
+      profileFilePath: '/tmp/freeze-profile-2026-12-14T16-00-00.000Z.cpuprofile',
+      shares: [{ heaviestStack: ['block plugin:blocky'], source: 'Blocky (blocky)' }]
+    });
+    expect(write).toHaveBeenCalledOnce();
+    expect(showNotice).toHaveBeenCalledOnce();
+    expect(getNoticeFragment(showNotice).textContent).toContain('Blocky (blocky) blocked the window for 0.5 of the last 60 s.');
+    expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { shouldHideOnClick: false }]);
+
+    // An idle segment adds nothing but its cost.
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(appendedLines).toHaveLength(1);
+    expect(component.getOverhead().segmentCount).toBe(2);
+    expect(component.getOverhead().recordedInMilliseconds).toBe(2000);
+
+    // Within the save interval and the cooldown: neither saved nor noticed again.
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(appendedLines).toHaveLength(2);
+    expect(JSON.parse(appendedLines[1] ?? '')).toMatchObject({ profileFilePath: null });
+    expect(write).toHaveBeenCalledOnce();
+    expect(showNotice).toHaveBeenCalledOnce();
+
+    expect(component.getRecords()).toHaveLength(2);
+    expect(component.getTotals().culprits[0]).toEqual({ culprit: { kind: 'plugin', pluginId: 'blocky' }, timeInMilliseconds: 1000 });
+    expect(component.getWindowInMilliseconds()).toBe(60_000);
+
+    component.unload();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('should not name a culprit under the limit', async () => {
+    const { component, profiles, showNotice } = createHarness({ settings: { freezeNoticeBlockedSeconds: 10 } });
+    profiles.push(BUSY_PROFILE);
+
+    component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(component.getRecords()).toHaveLength(1);
+    expect(showNotice).not.toHaveBeenCalled();
+    component.unload();
+  });
+
+  it('should open the details and copy the report from the notice', async () => {
+    const { component, profiles, showNotice, writeClipboard } = createHarness();
+    profiles.push(BUSY_PROFILE);
+    component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+
+    const [detailsButton, copyButton] = [...getNoticeFragment(showNotice).querySelectorAll('button')];
+    detailsButton?.click();
+    expect(FreezeProfileModal.prototype.open).toHaveBeenCalledOnce();
+
+    copyButton?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writeClipboard).toHaveBeenCalledWith(expect.stringContaining('- Blocky (blocky): 0.5 s'));
+    expect(showNotice).toHaveBeenLastCalledWith('The freeze report is copied to the clipboard.');
+    component.unload();
+  });
+
+  it('should hand over the last segment on unload without a notice', async () => {
+    const { appendedLines, component, profiles, showNotice } = createHarness();
+    component.load();
+    await vi.advanceTimersByTimeAsync(0);
+
+    profiles.push(BUSY_PROFILE);
+    component.unload();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(appendedLines).toHaveLength(1);
+    expect(showNotice).not.toHaveBeenCalled();
+  });
+
+  it('should keep only the latest records', async () => {
+    const { component, profiles } = createHarness();
+    profiles.push(...Array.from({ length: 52 }, () => BUSY_PROFILE));
+    component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT * 52);
+    expect(component.getRecords()).toHaveLength(50);
+    component.unload();
+  });
+
+  it('should log a profiler failure once and stop', async () => {
+    const { component, rendererDebugger } = createHarness();
+    rendererDebugger.sendCommand.mockRejectedValue(new Error('detached'));
+
+    component.load();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(component.isRunning()).toBe(false);
+    expect(console.error).toHaveBeenCalledOnce();
+    expect(console.error).toHaveBeenCalledWith('The freeze profiler stopped', expect.anything());
+
+    component.unload();
+    component.load();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(console.error).toHaveBeenCalledOnce();
+    component.unload();
+  });
+
+  it('should do nothing without a debugger', () => {
+    const { component } = createHarness({ hasDebugger: false });
+    component.load();
+    expect(component.isRunning()).toBe(false);
+    component.openDetails();
+    expect(FreezeProfileModal.prototype.open).toHaveBeenCalledOnce();
+    component.unload();
+  });
+
+  it('should keep a record when the profile cannot be saved', async () => {
+    const failing = createHarness({
+      writer: {
+        write: (): string => {
+          throw new Error('disk full');
+        }
+      }
+    });
+    failing.profiles.push(BUSY_PROFILE);
+    failing.component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(failing.component.getRecords()[0]?.profileFilePath).toBeNull();
+    expect(console.error).toHaveBeenCalledWith('Could not save the freeze profile', expect.anything());
+    failing.component.unload();
+
+    const unsaved = createHarness({ writer: null });
+    unsaved.profiles.push(BUSY_PROFILE);
+    unsaved.component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(unsaved.component.getRecords()[0]?.profileFilePath).toBeNull();
+    unsaved.component.unload();
+  });
+
+  it('should save the profile as JSON in the diagnostics folder on desktop', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'freeze-profile-test-'));
+    try {
+      const { component, profiles } = createHarness({ diagnosticsFolder: folder, writer: 'default' });
+      profiles.push(BUSY_PROFILE);
+      component.load();
+      await vi.advanceTimersByTimeAsync(SEGMENT);
+
+      const filePath = component.getRecords()[0]?.profileFilePath ?? '';
+      expect(filePath).toBe(join(folder, 'freeze-profile-2026-12-14T16-00-00.000Z.cpuprofile'));
+      expect(JSON.parse(readFileSync(filePath, 'utf-8'))).toEqual(BUSY_PROFILE);
+      component.unload();
+    } finally {
+      rmSync(folder, { force: true, recursive: true });
+    }
+  });
+
+  it('should save nothing off the desktop app', async () => {
+    const isDesktop = Platform.isDesktop;
+    Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: false });
+    try {
+      const { component, profiles } = createHarness({ writer: 'default' });
+      profiles.push(BUSY_PROFILE);
+      component.load();
+      await vi.advanceTimersByTimeAsync(SEGMENT);
+      expect(component.getRecords()[0]?.profileFilePath).toBeNull();
+      component.unload();
+    } finally {
+      Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: isDesktop });
+    }
+  });
+
+  it('should name a plugin by its manifest', () => {
+    const { component } = createHarness();
+    expect(component.getPluginName('blocky')).toBe('Blocky');
+    expect(component.getPluginName('gone')).toBeNull();
+  });
+
+  it('should read the clocks by default', async () => {
+    const { rendererDebugger } = createHarness();
+    const component = new FreezeProfilerComponent({
+      app: castTo<App>({ plugins: { manifests: {} } }),
+      getDebugger: (): RendererDebugger => rendererDebugger,
+      host: { appendTrailLine: vi.fn(), getActivity: (): string => '' },
+      pluginId: 'advanced-debug-mode',
+      pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(vi.fn()) }),
+      pluginSettingsComponent: castTo<PluginSettingsComponent>({ settings: { freezeNoticeBlockedSeconds: 100, freezeNoticeCooldownInMinutes: 10, freezeThresholdInMilliseconds: 200 } }),
+      writer: null
+    });
+
+    component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(component.getOverhead().segmentCount).toBe(1);
+    component.unload();
+  });
+
+  it('should read the window\'s debugger, the clocks and the clipboard by default', async () => {
+    const writeText = vi.fn(() => noopAsync());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const showNotice = vi.fn();
+    const component = new FreezeProfilerComponent({
+      app: castTo<App>({}),
+      host: { appendTrailLine: vi.fn(), getActivity: (): string => '' },
+      pluginId: 'advanced-debug-mode',
+      pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
+      pluginSettingsComponent: castTo<PluginSettingsComponent>({ settings: { freezeNoticeCooldownInMinutes: 10 } })
+    });
+
+    component.load();
+    expect(component.isRunning()).toBe(false);
+    expect(component.getTotals()).toEqual({ blockedTimeInMilliseconds: 0, culprits: [] });
+    await component.copyReport();
+    expect(writeText).toHaveBeenCalledWith('Blocked for 0 of the last 60 s.');
+    component.unload();
+    vi.unstubAllGlobals();
+  });
+});

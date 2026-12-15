@@ -446,7 +446,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           desc: createFragment((f) => {
             f.appendText('Record every frame or task that keeps Obsidian busy past the threshold, show the count and the longest in the status bar, and keep a history of them. Click the readout for the history.');
             f.createEl('br');
-            f.appendText('Each freeze is attributed where Chromium names the script: Obsidian\'s own code, or a script URL. Chromium does not name plugin code, which shows as Not attributed, beside the last command.');
+            f.appendText('Each freeze is attributed where Chromium names the script: Obsidian\'s own code, or a script URL. Chromium does not name plugin code, which shows as Not attributed, beside the last command; the freeze profiler below names it.');
             f.createEl('br');
             f.appendText('⚠️ iOS reports no long frames or tasks, so there the monitor records nothing.');
           }),
@@ -487,6 +487,40 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           render: (setting) => {
             setting.addToggle((toggle) => {
               this.bind({ propertyName: 'shouldWriteFreezeTrail', valueComponent: toggle });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Keep a sampling CPU profile running in 10-second segments, and charge each freeze to the plugin whose code ran, to Obsidian, or to garbage collection, with the heaviest call stack. Each segment with freezes goes to the trail at once. Costs a fraction of a percent of the CPU; the details show the measured cost ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+          }),
+          disabled: () => isOff() || Platform.isMobile,
+          name: 'Name the plugin behind freezes',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldProfileFreezes', valueComponent: toggle });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: 'Show a notice once one plugin, Obsidian or garbage collection has blocked the window for this many seconds of the last 60. Many short freezes count together. Nothing is ever disabled.',
+          disabled: () => isOff() || Platform.isMobile,
+          name: 'Notice after blocked seconds',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'freezeNoticeBlockedSeconds', valueComponent: numberComponent });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: 'A notice for the same culprit does not come back within this many minutes.',
+          disabled: () => isOff() || Platform.isMobile,
+          name: 'Notice cooldown',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'freezeNoticeCooldownInMinutes', valueComponent: numberComponent });
             });
           }
         })

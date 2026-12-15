@@ -29,8 +29,12 @@ import {
   vi
 } from 'vitest';
 
+import type { FreezeProfilerHost } from './freeze-profiler/freeze-profiler-component.ts';
+
 import { DebugSwitchesComponent } from './debug-controls/debug-switches-component.ts';
 import { DevToolsComponent } from './dev-tools/dev-tools-component.ts';
+import { FreezeMonitorComponent } from './freeze-monitor/freeze-monitor-component.ts';
+import { FreezeProfilerComponent } from './freeze-profiler/freeze-profiler-component.ts';
 import { ErrorStackTraceLimitComponent } from './long-stack-traces/error-stack-trace-limit-component.ts';
 import { LongStackTracesComponent } from './long-stack-traces/long-stack-traces-component.ts';
 import { AbortSharedOperationCommandHandler } from './operations/abort-shared-operation-command.ts';
@@ -189,6 +193,10 @@ beforeEach(() => {
   app = App.createConfigured__().asOriginalType__();
 });
 
+interface FreezeMonitorInternals {
+  readonly createFreezeProfiler: (host: FreezeProfilerHost) => FreezeProfilerComponent;
+}
+
 describe('Plugin', () => {
   it('should wire up all child components on load', async () => {
     const plugin = new Plugin(app, manifest);
@@ -238,6 +246,10 @@ describe('Plugin', () => {
     await waitForAllAsyncOperations();
     expect(openPluginDebugMessagesView).toHaveBeenCalledTimes(2);
     expect(openPluginDebugMessagesView).toHaveBeenCalledWith(app);
+    // The freeze monitor builds the freeze profiler only once it runs with the profiler on, so build one here.
+    const freezeMonitorComponent = addChildSpy.mock.calls.map(([child]) => child).find((child) => child instanceof FreezeMonitorComponent);
+    const { createFreezeProfiler } = castTo<FreezeMonitorInternals>(freezeMonitorComponent);
+    expect(createFreezeProfiler(castTo<FreezeProfilerHost>({}))).toBeInstanceOf(FreezeProfilerComponent);
     expect(LongRunningTasksComponent).toHaveBeenCalledOnce();
     // Constructing it is not enough: it was constructed but never added for a while, so its FileSystemAdapter patches never loaded. Compared by identity, as every component stub is structurally an empty Component.
     expect(addChildSpy.mock.calls.map(([child]) => child)).toContain(vi.mocked(LongRunningTasksComponent).mock.results[0]?.value);

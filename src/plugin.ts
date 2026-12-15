@@ -30,6 +30,8 @@ import { OpenDevToolsOnPanelCommandHandler } from './dev-tools/open-dev-tools-on
 import { ToggleDevToolsButtonCommandHandler } from './dev-tools/toggle-dev-tools-button-command.ts';
 import { FreezeMonitorComponent } from './freeze-monitor/freeze-monitor-component.ts';
 import { ShowFreezeHistoryCommandHandler } from './freeze-monitor/show-freeze-history-command.ts';
+import { FreezeProfilerComponent } from './freeze-profiler/freeze-profiler-component.ts';
+import { ShowFreezeProfileCommandHandler } from './freeze-profiler/show-freeze-profile-command.ts';
 import { ErrorStackTraceLimitComponent } from './long-stack-traces/error-stack-trace-limit-component.ts';
 import { LongStackTracesComponent } from './long-stack-traces/long-stack-traces-component.ts';
 import {
@@ -164,6 +166,14 @@ export class Plugin extends PluginBase {
       new FreezeMonitorComponent({
         addStatusBarItem: this.addStatusBarItem.bind(this),
         app: this.app,
+        createFreezeProfiler: (host): FreezeProfilerComponent =>
+          new FreezeProfilerComponent({
+            app: this.app,
+            host,
+            pluginId: this.manifest.id,
+            pluginNoticeComponent: this.pluginNoticeComponent,
+            pluginSettingsComponent
+          }),
         pluginSettingsComponent
       })
     );
@@ -196,6 +206,7 @@ export class Plugin extends PluginBase {
       new ForceGarbageCollectionCommandHandler(memoryMonitorComponent),
       new ShowPluginLoadTimesCommandHandler(pluginLoadTimesComponent),
       new ShowFreezeHistoryCommandHandler(freezeMonitorComponent),
+      new ShowFreezeProfileCommandHandler(freezeMonitorComponent),
       new RecordCpuProfileCommandHandler(cpuProfileComponent),
       new StopCpuProfileCommandHandler(cpuProfileComponent),
       new ShowLastCpuProfileCommandHandler(cpuProfileComponent),

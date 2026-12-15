@@ -201,7 +201,7 @@ describe('PluginSettingsComponent', () => {
     const VALID_INTERVAL = 5;
     const WARNING = 60;
     const CRITICAL = 95;
-    for (const propertyName of ['memorySampleIntervalInSeconds', 'memoryTrailMaxSizeInMegabytes'] as const) {
+    for (const propertyName of ['freezeNoticeBlockedSeconds', 'freezeNoticeCooldownInMinutes', 'memorySampleIntervalInSeconds', 'memoryTrailMaxSizeInMegabytes'] as const) {
       expect(await component.setProperty(propertyName, 0)).toBe(POSITIVE_MESSAGE);
       expect(await component.setProperty(propertyName, VALID_INTERVAL)).toBe('');
     }
@@ -211,5 +211,20 @@ describe('PluginSettingsComponent', () => {
     expect(await component.setProperty('memoryWarningThresholdInPercent', 0)).toBe(THRESHOLD_MESSAGE);
     expect(await component.setProperty('memoryWarningThresholdInPercent', CRITICAL)).toBe('The warning threshold must be below the critical threshold');
     expect(await component.setProperty('memoryWarningThresholdInPercent', WARNING)).toBe('');
+  });
+
+  it('should accept only a whole freeze threshold of 50 ms or more', async () => {
+    const component = new PluginSettingsComponent({
+      dataHandler: {
+        loadData: vi.fn().mockResolvedValue(null),
+        saveData: vi.fn().mockResolvedValue(undefined)
+      },
+      pluginEventSource: createListeningPluginEventSource()
+    });
+    await component.loadWithPromises();
+    const UNDER_MINIMUM = 49;
+    const VALID_THRESHOLD = 300;
+    expect(await component.setProperty('freezeThresholdInMilliseconds', UNDER_MINIMUM)).toBe('The threshold must be a whole number of milliseconds, 50 or greater');
+    expect(await component.setProperty('freezeThresholdInMilliseconds', VALID_THRESHOLD)).toBe('');
   });
 });

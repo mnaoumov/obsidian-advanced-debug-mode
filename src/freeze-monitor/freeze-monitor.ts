@@ -45,33 +45,6 @@ export interface LongAnimationFrameEntryLike {
   readonly startTime: number;
 }
 
-export interface LongAnimationFrameScriptLike {
-  readonly duration: number;
-  readonly invoker: string;
-  readonly sourceURL: string;
-}
-
-export interface ObsidianFreezeSource {
-  readonly kind: 'obsidian';
-}
-
-export interface PluginFreezeSource {
-  readonly kind: 'plugin';
-  readonly pluginId: string;
-}
-
-// A script with a URL that names neither Obsidian nor a plugin.
-export interface ScriptFreezeSource {
-  readonly kind: 'script';
-  readonly url: string;
-}
-
-// Time Chromium did not attribute to any script. On desktop that includes every plugin's code: Chromium drops the script
-// entries of code whose source URL is `plugin:<id>`, which is how both of Obsidian's plugin loaders name a plugin.
-export interface UnattributedFreezeSource {
-  readonly kind: 'unattributed';
-}
-
 interface BuildFreezeRecordFromLongAnimationFrameOptions {
   readonly activity: string;
   // `Date.now()` minus `performance.now()`, which turns an entry's start time into a wall-clock time.
@@ -79,6 +52,33 @@ interface BuildFreezeRecordFromLongAnimationFrameOptions {
 }
 
 type BuildFreezeRecordFromLongTaskOptions = BuildFreezeRecordFromLongAnimationFrameOptions;
+
+interface LongAnimationFrameScriptLike {
+  readonly duration: number;
+  readonly invoker: string;
+  readonly sourceURL: string;
+}
+
+interface ObsidianFreezeSource {
+  readonly kind: 'obsidian';
+}
+
+interface PluginFreezeSource {
+  readonly kind: 'plugin';
+  readonly pluginId: string;
+}
+
+// A script with a URL that names neither Obsidian nor a plugin.
+interface ScriptFreezeSource {
+  readonly kind: 'script';
+  readonly url: string;
+}
+
+// Time Chromium did not attribute to any script. On desktop that includes every plugin's code: Chromium drops the script
+// entries of code whose source URL is `plugin:<id>`, which is how both of Obsidian's plugin loaders name a plugin.
+interface UnattributedFreezeSource {
+  readonly kind: 'unattributed';
+}
 
 // Each task that runs longer than this blocks input for the rest, which is how Chromium defines `blockingDuration`.
 const LONG_TASK_THRESHOLD_IN_MILLISECONDS = 50;
@@ -130,14 +130,11 @@ export function buildFreezeRecordFromLongAnimationFrame(entry: LongAnimationFram
   const attributions: FreezeAttribution[] = [];
   for (const script of entry.scripts) {
     const source = classifyScriptUrl(script.sourceURL);
-    const existing = attributions.findIndex((attribution) => getFreezeSourceKey(attribution.source) === getFreezeSourceKey(source));
-    if (existing === -1) {
-      attributions.push({ durationInMilliseconds: script.duration, invoker: script.invoker, source });
+    const previous = attributions.find((attribution) => getFreezeSourceKey(attribution.source) === getFreezeSourceKey(source));
+    if (previous) {
+      attributions[attributions.indexOf(previous)] = { ...previous, durationInMilliseconds: previous.durationInMilliseconds + script.duration };
     } else {
-      const previous = attributions[existing];
-      if (previous) {
-        attributions[existing] = { ...previous, durationInMilliseconds: previous.durationInMilliseconds + script.duration };
-      }
+      attributions.push({ durationInMilliseconds: script.duration, invoker: script.invoker, source });
     }
   }
 

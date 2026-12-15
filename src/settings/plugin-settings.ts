@@ -30,6 +30,12 @@ export class PluginSettings {
   // The panel `shouldOpenDevToolsOnLoad` opens DevTools on.
   public devToolsPanel = DevToolsPanel.Default;
   public failedQueuedOperationLogLevel = FailedQueuedOperationLogLevel.Off;
+  // The freeze profiler names a culprit in a notice once it has blocked the window this long over the last minute.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public freezeNoticeBlockedSeconds = 10;
+  // A notice for the same culprit does not come back within this while.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public freezeNoticeCooldownInMinutes = 10;
   // A frame or task at least this long counts as a freeze. Chromium reports nothing under 50 ms.
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public freezeThresholdInMilliseconds = 200;
@@ -64,6 +70,8 @@ export class PluginSettings {
   public shouldMonitorFreezes = false;
   public shouldMonitorMemory = false;
   public shouldOpenDevToolsOnLoad = false;
+  // On by default, but only while `shouldMonitorFreezes` is on: a rolling CPU profile that names the plugin behind each freeze.
+  public shouldProfileFreezes = true;
   // Off by default: it keeps Chromium's sampling heap profiler running, which costs a little time on every allocation it samples.
   public shouldSampleAllocations = false;
   public shouldTimeoutLongRunningTasks = true;

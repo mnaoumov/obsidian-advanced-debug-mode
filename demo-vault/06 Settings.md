@@ -106,6 +106,12 @@ See [10 Freeze monitor](<./10 Freeze monitor.md>).
   - how long a frame or task must take to count as a freeze (200 by default, 50 or more).
 - `shouldWriteFreezeTrail`
   - whether every freeze is appended to `freeze-trail.jsonl` in the diagnostics folder (on by default, desktop only).
+- `shouldProfileFreezes`
+  - whether a sampling CPU profile runs all the time while the monitor is on, to name the plugin behind each freeze (on by default, desktop only).
+- `freezeNoticeBlockedSeconds`
+  - how many seconds of the last 60 one culprit must block the window before a notice names it (10 by default).
+- `freezeNoticeCooldownInMinutes`
+  - how long a notice for the same culprit stays away (10 by default).
 
 ## CPU profile
 

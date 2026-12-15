@@ -14,6 +14,8 @@ export interface CpuProfile {
  */
 export interface CpuProfileCallFrame {
   readonly functionName: string;
+  // Zero-based, as the protocol reports it.
+  readonly lineNumber?: number;
   readonly url: string;
 }
 

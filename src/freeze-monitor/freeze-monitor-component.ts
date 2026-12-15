@@ -4,6 +4,10 @@ import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-even
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
 import { Platform } from 'obsidian';
 
+import type {
+  FreezeProfilerComponent,
+  FreezeProfilerHost
+} from '../freeze-profiler/freeze-profiler-component.ts';
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import type {
   FreezeRecord,
@@ -43,14 +47,11 @@ export interface PerformanceObserverApi {
   readonly supportedEntryTypes: readonly string[];
 }
 
-export interface PerformanceObserverLike {
-  readonly disconnect: () => void;
-  readonly observe: (options: PerformanceObserverInit) => void;
-}
-
 interface FreezeMonitorComponentConstructorParams {
   readonly addStatusBarItem: () => HTMLElement;
   readonly app: App;
+  // Builds the freeze profiler, which runs as a child while the monitor and `shouldProfileFreezes` are on; left out, no profiler.
+  readonly createFreezeProfiler?: (host: FreezeProfilerHost) => FreezeProfilerComponent;
   // `Date.now()` unless a test passes its own clock.
   readonly now?: () => number;
   // `performance.now()` unless a test passes its own clock.
@@ -60,6 +61,11 @@ interface FreezeMonitorComponentConstructorParams {
   readonly pluginSettingsComponent: PluginSettingsComponent;
   // Built from Node.js on desktop when left out; `null` writes no trail.
   readonly trailWriter?: FreezeTrailWriter | null;
+}
+
+interface PerformanceObserverLike {
+  readonly disconnect: () => void;
+  readonly observe: (options: PerformanceObserverInit) => void;
 }
 
 interface RunningCommand {
@@ -80,9 +86,12 @@ const STATUS_BAR_CLASS = 'advanced-debug-mode-freeze-status';
  * loaded as `plugin:<id>`, which is every plugin's code. So a freeze is attributed to Obsidian or to a script URL where
  * Chromium says so, the rest is `Not attributed`, and the last command is kept beside it as context.
  */
-export class FreezeMonitorComponent extends MonkeyAroundComponent {
+export class FreezeMonitorComponent extends MonkeyAroundComponent implements FreezeProfilerHost {
   private readonly addStatusBarItem: () => HTMLElement;
   private readonly app: App;
+  private readonly createFreezeProfiler: ((host: FreezeProfilerHost) => FreezeProfilerComponent) | null;
+  // Built once and added again on each load, so its records, its window and its notice cooldown outlive a reload.
+  private freezeProfiler: FreezeProfilerComponent | null = null;
   private readonly history = new FreezeHistory(HISTORY_CAPACITY);
   private isTrailFailureLogged = false;
   private lastCommand: null | RunningCommand = null;
@@ -98,11 +107,60 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent {
     super();
     this.addStatusBarItem = params.addStatusBarItem;
     this.app = params.app;
+    this.createFreezeProfiler = params.createFreezeProfiler ?? null;
     this.now = params.now ?? ((): number => Date.now());
     this.performanceNow = params.performanceNow ?? ((): number => performance.now());
     this.performanceObserverApi = params.performanceObserverApi ?? getBrowserPerformanceObserverApi();
     this.pluginSettingsComponent = params.pluginSettingsComponent;
     this.trailWriter = params.trailWriter;
+  }
+
+  /**
+   * Appends a line to the freeze trail, when the trail is on.
+   *
+   * @param line - The line, with its line break.
+   */
+  public appendTrailLine(line: string): void {
+    if (!this.pluginSettingsComponent.settings.shouldWriteFreezeTrail) {
+      return;
+    }
+
+    const trailWriter = this.getTrailWriter();
+    if (!trailWriter) {
+      return;
+    }
+
+    try {
+      trailWriter.append(line);
+    } catch (error) {
+      if (!this.isTrailFailureLogged) {
+        this.isTrailFailureLogged = true;
+        console.error('Could not write the freeze trail', { error, trailFilePath: trailWriter.getFilePath() });
+      }
+    }
+  }
+
+  /**
+   * What was running: the last command and how long ago it started, or an empty string.
+   *
+   * @returns The text.
+   */
+  public getActivity(): string {
+    if (!this.lastCommand) {
+      return '';
+    }
+
+    const seconds = Math.round((this.now() - this.lastCommand.startedAt) / MILLISECONDS_IN_SECOND);
+    return `command ${this.lastCommand.id} ${String(seconds)}s ago`;
+  }
+
+  /**
+   * The freeze profiler, while it runs as part of the monitor.
+   *
+   * @returns The profiler, or `null`.
+   */
+  public getFreezeProfiler(): FreezeProfilerComponent | null {
+    return this.freezeProfiler?._loaded ? this.freezeProfiler : null;
   }
 
   public getHistory(): readonly FreezeRecord[] {
@@ -169,31 +227,17 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent {
       this.statusBarItem = null;
     });
     this.updateStatusBar();
+
+    if (!(this.createFreezeProfiler && this.pluginSettingsComponent.settings.shouldProfileFreezes)) {
+      return;
+    }
+
+    this.freezeProfiler ??= this.createFreezeProfiler(this);
+    this.addChild(this.freezeProfiler);
   }
 
   public openHistory(): void {
     new FreezeHistoryModal({ app: this.app, freezeMonitorComponent: this }).open();
-  }
-
-  private appendTrail(record: FreezeRecord): void {
-    const settings = this.pluginSettingsComponent.settings;
-    if (!settings.shouldWriteFreezeTrail) {
-      return;
-    }
-
-    const trailWriter = this.getTrailWriter();
-    if (!trailWriter) {
-      return;
-    }
-
-    try {
-      trailWriter.append(formatFreezeTrailLine(record, (pluginId) => this.getPluginName(pluginId)));
-    } catch (error) {
-      if (!this.isTrailFailureLogged) {
-        this.isTrailFailureLogged = true;
-        console.error('Could not write the freeze trail', { error, trailFilePath: trailWriter.getFilePath() });
-      }
-    }
   }
 
   private createDesktopTrailWriter(): FreezeTrailWriter | null {
@@ -230,15 +274,6 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent {
     };
   }
 
-  private getActivity(): string {
-    if (!this.lastCommand) {
-      return '';
-    }
-
-    const seconds = Math.round((this.now() - this.lastCommand.startedAt) / MILLISECONDS_IN_SECOND);
-    return `command ${this.lastCommand.id} ${String(seconds)}s ago`;
-  }
-
   private getTrailWriter(): FreezeTrailWriter | null {
     // `undefined` is "not built yet"; `null` is "no trail", which a test or mobile sets.
     if (this.trailWriter === undefined) {
@@ -264,7 +299,7 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent {
         }, context)
         : buildFreezeRecordFromLongTask(entry, context);
       this.history.add(record);
-      this.appendTrail(record);
+      this.appendTrailLine(formatFreezeTrailLine(record, (pluginId) => this.getPluginName(pluginId)));
     }
 
     this.updateStatusBar();
