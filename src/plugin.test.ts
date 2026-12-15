@@ -31,6 +31,7 @@ import {
 
 import type { FreezeProfilerHost } from './freeze-profiler/freeze-profiler-component.ts';
 
+import { CpuProfileComponent } from './cpu-profile/cpu-profile-component.ts';
 import { DebugSwitchesComponent } from './debug-controls/debug-switches-component.ts';
 import { DevToolsComponent } from './dev-tools/dev-tools-component.ts';
 import { FreezeMonitorComponent } from './freeze-monitor/freeze-monitor-component.ts';
@@ -103,6 +104,13 @@ vi.mock('./dev-tools/dev-tools-component.ts', () => ({
   // eslint-disable-next-line prefer-arrow-callback -- a vi.fn constructor stub must be a function (not an arrow) so `new` works and returns a loadable Component.
   DevToolsComponent: vi.fn(function devToolsComponentStub() {
     return new Component();
+  })
+}));
+
+vi.mock('./cpu-profile/cpu-profile-component.ts', () => ({
+  // eslint-disable-next-line prefer-arrow-callback -- a vi.fn constructor stub must be a function (not an arrow) so `new` works and returns a loadable Component.
+  CpuProfileComponent: vi.fn(function cpuProfileComponentStub() {
+    return Object.assign(new Component(), { startStartupProfile: vi.fn(() => noopAsync()) });
   })
 }));
 
@@ -219,6 +227,10 @@ describe('Plugin', () => {
     expect(PluginSettingsTabComponent).toHaveBeenCalledOnce();
     expect(PluginSettingsTab).toHaveBeenCalledOnce();
     expect(DevToolsComponent).toHaveBeenCalledOnce();
+    // The startup CPU profile is started before the plugins after this one load, and fills in their shared load times.
+    expect(CpuProfileComponent).toHaveBeenCalledOnce();
+    expect(vi.mocked(CpuProfileComponent).mock.calls[0]?.[0].pluginLoadTimes).toBeDefined();
+    expect(castTo<Pick<CpuProfileComponent, 'startStartupProfile'>>(vi.mocked(CpuProfileComponent).mock.results[0]?.value).startStartupProfile).toHaveBeenCalledOnce();
     expect(registerCommandHandlers).toHaveBeenCalledOnce();
     // The handlers are built lazily by a factory, so build them here.
     const commandHandlers = registerCommandHandlers.mock.calls[0]?.[0]();

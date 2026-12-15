@@ -24,6 +24,7 @@ interface OpenModalOptions {
 
 const REPORT: StartupReport = {
   appliedDelayInMilliseconds: 0,
+  cpuProfilePath: null,
   enabledPluginCount: 3,
   obsidianVersion: '1.15.1',
   platform: 'windows',
@@ -97,6 +98,18 @@ describe('PluginLoadTimesModal', () => {
 
     expect(text).toContain('The plugin load delays added 600 ms to the time to layout ready.');
     expect(text).toContain('Loaded before this plugin, so not measured: Early, Late.');
+  });
+
+  it('should name where the CPU profile of a profiled startup was saved', () => {
+    const modal = openModal({ report: { ...REPORT, cpuProfilePath: '/tmp/startup-cpu-profile.cpuprofile' } });
+    const text = modal.contentEl.textContent;
+
+    expect(text).toContain('This startup was profiled from the load of this plugin to layout ready. The CPU profile is /tmp/startup-cpu-profile.cpuprofile;');
+    expect(text).toContain('Show the last CPU profile');
+  });
+
+  it('should say nothing of a CPU profile when the startup was not profiled', () => {
+    expect(openModal().contentEl.textContent).not.toContain('This startup was profiled');
   });
 
   it('should say how to measure a startup when none was measured, and leave the history out on mobile', () => {

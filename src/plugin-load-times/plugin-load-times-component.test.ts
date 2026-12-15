@@ -56,6 +56,7 @@ interface CreateContextOptions {
   readonly isLayoutReady?: boolean;
   readonly settings?: Record<string, unknown>;
   readonly shouldUseDefaultClock?: boolean;
+  readonly startupCpuProfilePath?: Promise<null | string>;
   readonly stat?: (path: string) => Promise<null | TestStat>;
 }
 
@@ -102,6 +103,9 @@ async function createContext(options: CreateContextOptions = {}): Promise<Contex
   await pluginSettingsComponent.loadWithPromises();
 
   const pluginLoadTimes = new PluginLoadTimes();
+  if (options.startupCpuProfilePath) {
+    pluginLoadTimes.setStartupCpuProfilePath(options.startupCpuProfilePath);
+  }
   const showNotice = vi.fn<PluginNoticeComponent['showNotice']>();
   const component = new PluginLoadTimesComponent({
     app: castTo<App>(app),
@@ -192,6 +196,29 @@ describe('PluginLoadTimesComponent', () => {
     expect(notice.textContent).toBe('Layout ready after 2500 ms; 2 plugins loaded in 40 ms.Slowest: Beta (30 ms), Alpha (10 ms).Show all');
     notice.querySelector('button')?.click();
     expect(mockOpen).toHaveBeenCalledOnce();
+  });
+
+  it('should report a profiled startup with the measurement off, linking its CPU profile from the history line', async () => {
+    const writer = createWriter();
+    const { component, pluginLoadTimes, runLayoutReady } = await createContext({
+      historyWriter: writer,
+      settings: { shouldMeasurePluginLoadTimes: false },
+      startupCpuProfilePath: Promise.resolve('/diagnostics/startup-cpu-profile.cpuprofile')
+    });
+    recordStartup(pluginLoadTimes);
+    await runLayoutReady();
+
+    expect(component.getLatestStartupReport()?.cpuProfilePath).toBe('/diagnostics/startup-cpu-profile.cpuprofile');
+    expect(JSON.parse(writer.lines[0] ?? '')).toMatchObject({ cpuProfilePath: '/diagnostics/startup-cpu-profile.cpuprofile' });
+  });
+
+  it('should write no CPU profile path for a startup that was not profiled', async () => {
+    const writer = createWriter();
+    const { component, runLayoutReady } = await createContext({ historyWriter: writer });
+    await runLayoutReady();
+
+    expect(component.getLatestStartupReport()?.cpuProfilePath).toBeNull();
+    expect(JSON.parse(writer.lines[0] ?? '')).toMatchObject({ cpuProfilePath: null });
   });
 
   it('should leave the slowest line out when no plugin was measured', async () => {

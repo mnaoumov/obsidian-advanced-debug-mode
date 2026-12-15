@@ -147,12 +147,11 @@ export class RollingCpuProfiler {
     this.onError(error);
   }
 
-  // Called only by a recording made by hand, after its `pause`; a profiler stopped meanwhile starts nothing.
+  // Called only by a recording made by hand, after its `pause`. A profiler stopped meanwhile is unregistered, so it is
+  // not resumed, and `startSegment` starts nothing for one that is not running anyway.
   private resume(): void {
     this.isPaused = false;
-    if (this.isRunning) {
-      invokeAsyncSafely(() => this.enqueue(() => this.startSegment()));
-    }
+    invokeAsyncSafely(() => this.enqueue(() => this.startSegment()));
   }
 
   private async rotate(): Promise<void> {

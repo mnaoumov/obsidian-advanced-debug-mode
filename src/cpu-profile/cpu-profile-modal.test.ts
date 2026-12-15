@@ -37,7 +37,7 @@ function openModal(recording: Partial<CpuProfileRecording>): CpuProfileModal {
   const modal = new CpuProfileModal({
     app: new App(),
     cpuProfileComponent: castTo<CpuProfileComponent>({ getPluginName: (pluginId: string) => pluginId === 'known' ? 'Known plugin' : pluginId }),
-    recording: { filePath: '/tmp/cpu.cpuprofile', profile: PROFILE, timestamp: 0, ...recording }
+    recording: { filePath: '/tmp/cpu.cpuprofile', isStartup: false, profile: PROFILE, timestamp: 0, ...recording }
   });
   modal.onOpen();
   return modal;
@@ -57,6 +57,16 @@ describe('CpuProfileModal', () => {
       ['Obsidian', '10 ms', '13%', ''],
       ['Garbage collection', '10 ms', '13%', '']
     ]);
+  });
+
+  it('should title a startup profile and say what it leaves out', () => {
+    const modal = openModal({ isStartup: true });
+    expect(modal.titleEl.textContent).toBe('Startup CPU profile');
+    expect(modal.contentEl.textContent).toContain('Recorded from the load of this plugin to layout ready');
+
+    const manual = openModal({});
+    expect(manual.titleEl.textContent).toBe('CPU profile');
+    expect(manual.contentEl.textContent).not.toContain('Recorded from the load of this plugin');
   });
 
   it('should say when the profile was not saved or has no busy samples', () => {

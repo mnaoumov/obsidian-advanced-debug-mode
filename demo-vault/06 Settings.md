@@ -119,6 +119,8 @@ See [11 CPU profile](<./11 CPU profile.md>).
 
 - `cpuProfileDurationInSeconds`
   - how long `Record CPU profile` records unless it is stopped early (10 by default, greater than 0, desktop only).
+- `shouldProfileNextStartup`
+  - set by `Profile the next startup`: the next desktop startup records a CPU profile from this plugin's load to layout ready, and turns this off again (off by default).
 
 Change any of these and reproduce the matching scenario to watch the behavior update.
 

@@ -117,7 +117,8 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
         const hasTurnedOnDelays = newValues.shouldDelayPluginLoading && !oldValues.shouldDelayPluginLoading;
         const hasTurnedOnMeasuring = newValues.shouldMeasurePluginLoadTimes && !oldValues.shouldMeasurePluginLoadTimes;
         const hasTurnedOnLoadFirst = newValues.shouldLoadFirst && !oldValues.shouldLoadFirst;
-        if (!hasTurnedOnDelays && !hasTurnedOnMeasuring && !hasTurnedOnLoadFirst) {
+        const hasArmedStartupProfile = newValues.shouldProfileNextStartup && !oldValues.shouldProfileNextStartup;
+        if (!hasTurnedOnDelays && !hasTurnedOnMeasuring && !hasTurnedOnLoadFirst && !hasArmedStartupProfile) {
           return;
         }
 
@@ -131,6 +132,9 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
         }
         if (hasTurnedOnLoadFirst) {
           messages.push('This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.');
+        }
+        if (hasArmedStartupProfile) {
+          messages.push('The next startup is profiled, from the load of this plugin to layout ready. Reload Obsidian to profile it.');
         }
         this.showNoticeWithReload((f) => {
           for (const [index, message] of messages.entries()) {
@@ -185,7 +189,9 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     }
 
     // Only Obsidian's own load is timed, so a delay added below never counts as the plugin's time.
-    const load = settings.shouldMeasurePluginLoadTimes ? (): Promise<Plugin> => this.measureLoad(pluginId, fallback) : fallback;
+    // A profiled startup is measured too, so its startup history entry exists to link the profile from.
+    const shouldMeasure = settings.shouldMeasurePluginLoadTimes || (this.pluginLoadTimes.isStartupProfiled() && !this.app.workspace.layoutReady);
+    const load = shouldMeasure ? (): Promise<Plugin> => this.measureLoad(pluginId, fallback) : fallback;
     if (!settings.shouldDelayPluginLoading) {
       return await load();
     }
@@ -255,7 +261,8 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     // With only `Load first` on, nothing of this plugin's own was skipped: it simply did not see those plugins start.
     const notDone = [
       settings.shouldDelayPluginLoading ? 'delayed' : '',
-      settings.shouldMeasurePluginLoadTimes ? 'measured' : ''
+      settings.shouldMeasurePluginLoadTimes ? 'measured' : '',
+      settings.shouldProfileNextStartup ? 'profiled' : ''
     ].filter(Boolean).join(' or ') || 'observed';
     this.showNoticeWithReload((f) => {
       f.appendText('These plugins loaded before ');
@@ -348,7 +355,8 @@ function appendAppliedDelays(f: DocumentFragment, appliedDelays: readonly Applie
 }
 
 // The delays and the measurement cover only the plugins that load after this one, and so do DevTools opened on load,
-// the console and debug namespace patches, and the long stack traces, which `shouldLoadFirst` is for.
+// the console and debug namespace patches, and the long stack traces, which `shouldLoadFirst` is for. So does the
+// startup CPU profile, which starts in this plugin's `onload`.
 function needsToLoadFirst(settings: PluginSettings): boolean {
-  return settings.shouldLoadFirst || settings.shouldDelayPluginLoading || settings.shouldMeasurePluginLoadTimes;
+  return settings.shouldLoadFirst || settings.shouldDelayPluginLoading || settings.shouldMeasurePluginLoadTimes || settings.shouldProfileNextStartup;
 }

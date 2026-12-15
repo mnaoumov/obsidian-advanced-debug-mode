@@ -72,6 +72,9 @@ export class PluginSettings {
   public shouldOpenDevToolsOnLoad = false;
   // On by default, but only while `shouldMonitorFreezes` is on: a rolling CPU profile that names the plugin behind each freeze.
   public shouldProfileFreezes = true;
+  // Armed by `Profile the next startup`: the next desktop startup records a CPU profile from this plugin's load to layout
+  // ready, and turns it off again.
+  public shouldProfileNextStartup = false;
   // Off by default: it keeps Chromium's sampling heap profiler running, which costs a little time on every allocation it samples.
   public shouldSampleAllocations = false;
   public shouldTimeoutLongRunningTasks = true;

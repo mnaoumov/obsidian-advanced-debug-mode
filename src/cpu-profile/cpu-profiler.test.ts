@@ -74,4 +74,16 @@ describe('recordCpuProfile', () => {
     await expect(recordCpuProfile({ debugger: cdp, durationInMilliseconds: 60_000, signal: abortController.signal })).rejects.toThrow('boom');
     expect(cdp.detach).toHaveBeenCalledOnce();
   });
+
+  it('should report when the recording has started', async () => {
+    const cdp = createDebugger(false);
+    const abortController = new AbortController();
+    const onStarted = vi.fn(() => {
+      expect(cdp.sendCommand).toHaveBeenLastCalledWith('Profiler.start');
+      abortController.abort();
+    });
+
+    await expect(recordCpuProfile({ debugger: cdp, durationInMilliseconds: 60_000, onStarted, signal: abortController.signal })).resolves.toBe(PROFILE);
+    expect(onStarted).toHaveBeenCalledOnce();
+  });
 });

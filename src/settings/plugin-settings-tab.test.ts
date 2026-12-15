@@ -446,12 +446,13 @@ describe('PluginSettingsTab', () => {
   });
 
   describe('CPU profile group', () => {
-    it('should disable the recording duration only off the desktop app', () => {
+    it('should disable the recording duration and the startup profile only off the desktop app', () => {
       const { tab } = createPluginSettingsTab();
 
-      const [row] = getGroup(tab, 'CPU profile').items;
+      const rows = getGroup(tab, 'CPU profile').items;
+      expect(rows.map((row) => 'name' in row ? row.name : '')).toEqual(['Desktop: CPU profile duration', 'Desktop: Profile the next startup']);
       // `Platform.isMobile` is false under jsdom.
-      expect(castTo<DisabledPredicateRow>(row).disabled()).toBe(false);
+      expect(rows.map((row) => castTo<DisabledPredicateRow>(row).disabled())).toEqual([false, false]);
     });
   });
 

@@ -59,6 +59,8 @@ export interface StartupReport {
   // The startup delays this plugin added (plugin load delays, metadata cache and layout delays), which the time to
   // layout ready includes and the plugin load times do not.
   readonly appliedDelayInMilliseconds: number;
+  // Where the CPU profile of this startup was saved; `null` when the startup was not profiled or the profile was not saved.
+  readonly cpuProfilePath: null | string;
   readonly enabledPluginCount: number;
   readonly obsidianVersion: string;
   readonly platform: string;
@@ -82,6 +84,7 @@ export interface Statistics {
 
 interface BuildStartupReportParams {
   readonly appliedDelayInMilliseconds: number;
+  readonly cpuProfilePath: null | string;
   readonly enabledPluginCount: number;
   readonly getMainJsSizeInBytes: (pluginId: string) => null | number;
   readonly getManifest: (pluginId: string) => null | PluginManifestInfo;
@@ -144,6 +147,8 @@ const PERCENT = 100;
 export class PluginLoadTimes {
   private appliedStartupDelayInMilliseconds = 0;
   private readonly loadTimes: PluginLoadTime[] = [];
+  // Where the startup's CPU profile is saved, once it is; `null` while the startup is not profiled.
+  private startupCpuProfilePath: null | Promise<null | string> = null;
 
   public addAppliedStartupDelay(delayInMilliseconds: number): void {
     this.appliedStartupDelayInMilliseconds += delayInMilliseconds;
@@ -157,12 +162,38 @@ export class PluginLoadTimes {
     return this.loadTimes.filter((loadTime) => !loadTime.isStartup);
   }
 
+  /**
+   * Where the startup's CPU profile was saved, once the recording has ended at layout ready.
+   *
+   * @returns The path, or `null` when the startup was not profiled or the profile was not saved.
+   */
+  public async getStartupCpuProfilePath(): Promise<null | string> {
+    return await (this.startupCpuProfilePath ?? Promise.resolve(null));
+  }
+
   public getStartupLoadTimes(): readonly PluginLoadTime[] {
     return this.loadTimes.filter((loadTime) => loadTime.isStartup);
   }
 
+  /**
+   * Whether the startup is being profiled. A profiled startup is measured too, so that its history entry exists to link
+   * the profile from.
+   */
+  public isStartupProfiled(): boolean {
+    return this.startupCpuProfilePath !== null;
+  }
+
   public record(loadTime: PluginLoadTime): void {
     this.loadTimes.push(loadTime);
+  }
+
+  /**
+   * Marks the startup as profiled.
+   *
+   * @param cpuProfilePath - Resolves to where the profile was saved, or to `null` when it was not; it must not reject.
+   */
+  public setStartupCpuProfilePath(cpuProfilePath: Promise<null | string>): void {
+    this.startupCpuProfilePath = cpuProfilePath;
   }
 }
 
@@ -189,6 +220,7 @@ export function buildStartupReport(params: BuildStartupReportParams): StartupRep
 
   return {
     appliedDelayInMilliseconds: params.appliedDelayInMilliseconds,
+    cpuProfilePath: params.cpuProfilePath,
     enabledPluginCount: params.enabledPluginCount,
     obsidianVersion: params.obsidianVersion,
     platform: params.platform,
@@ -228,6 +260,7 @@ export function formatStartupHistoryLine(report: StartupReport): string {
   return `${
     JSON.stringify({
       appliedDelayInMilliseconds: roundForHistory(report.appliedDelayInMilliseconds),
+      cpuProfilePath: report.cpuProfilePath,
       enabledPluginCount: report.enabledPluginCount,
       obsidianVersion: report.obsidianVersion,
       platform: report.platform,
