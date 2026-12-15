@@ -11,7 +11,6 @@ import type {
   PluginLoadTimeStatistics,
   StartupReport
 } from '../plugin-load-times/plugin-load-times.ts';
-import type { BuildPerformanceReportParams } from './performance-report.ts';
 
 import {
   buildFreezeRecordFromLongAnimationFrame,
@@ -24,11 +23,14 @@ import {
   formatReportActivity,
   formatReportFreezeSource,
   MemoryReadingSource,
-  readPerformanceMemory,
-  REPORT_FREEZE_COUNT,
-  REPORT_PLUGIN_COUNT
+  readPerformanceMemory
 } from './performance-report.ts';
 
+type BuildPerformanceReportParams = Parameters<typeof buildPerformanceReport>[0];
+
+// The list lengths of D2, as the report cuts them.
+const REPORT_PLUGIN_COUNT = 10;
+const REPORT_FREEZE_COUNT = 5;
 const GENERATED_AT = Date.UTC(2026, 11, 10, 7, 30);
 const LINTER = { kind: 'plugin', pluginId: 'linter' } as const;
 

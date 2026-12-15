@@ -39,22 +39,6 @@ export enum MemoryReadingSource {
   PerformanceMemory = 'performance.memory'
 }
 
-export interface BuildPerformanceReportParams {
-  // The environment as `obsidian-lib`'s `formatBugReportEnvironment` renders it: a Markdown list.
-  readonly environment: string;
-  readonly freezes: FreezeReportInput;
-  // `Date.now()` when the report was built.
-  readonly generatedAt: number;
-  readonly getPluginName: (pluginId: string) => null | string;
-  // `null` where the runtime gives no heap reading (iOS).
-  readonly memory: MemoryReading | null;
-  readonly pluginName: string;
-  readonly shouldMeasurePluginLoadTimes: boolean;
-  readonly startup: null | StartupReport;
-  // Over the recorded startups; `null` where no history is kept (mobile).
-  readonly statistics: null | readonly PluginLoadTimeStatistics[];
-}
-
 /**
  * The freeze profiler's state when the report is built: the one source that names the plugin behind a freeze.
  */
@@ -91,9 +75,25 @@ export interface MemoryReading {
   readonly usedHeapBytes: number;
 }
 
+interface BuildPerformanceReportParams {
+  // The environment as `obsidian-lib`'s `formatBugReportEnvironment` renders it: a Markdown list.
+  readonly environment: string;
+  readonly freezes: FreezeReportInput;
+  // `Date.now()` when the report was built.
+  readonly generatedAt: number;
+  readonly getPluginName: (pluginId: string) => null | string;
+  // `null` where the runtime gives no heap reading (iOS).
+  readonly memory: MemoryReading | null;
+  readonly pluginName: string;
+  readonly shouldMeasurePluginLoadTimes: boolean;
+  readonly startup: null | StartupReport;
+  // Over the recorded startups; `null` where no history is kept (mobile).
+  readonly statistics: null | readonly PluginLoadTimeStatistics[];
+}
+
 // D2: enough to name the culprit, short enough to paste into a chat thread; the rest is counted.
-export const REPORT_PLUGIN_COUNT = 10;
-export const REPORT_FREEZE_COUNT = 5;
+const REPORT_PLUGIN_COUNT = 10;
+const REPORT_FREEZE_COUNT = 5;
 
 const MILLISECONDS_IN_SECOND = 1000;
 const PERCENT = 100;
