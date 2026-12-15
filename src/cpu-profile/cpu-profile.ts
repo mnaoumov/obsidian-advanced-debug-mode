@@ -188,6 +188,16 @@ export function getSampleDurations(profile: CpuProfile): number[] {
 }
 
 /**
+ * The file name a startup profile is saved under, apart from the profiles recorded by hand.
+ *
+ * @param timestamp - The time the recording started, in milliseconds since the epoch.
+ * @returns A name such as `startup-cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile`.
+ */
+export function getStartupCpuProfileFileName(timestamp: number): string {
+  return `startup-${getCpuProfileFileName(timestamp)}`;
+}
+
+/**
  * Sums the CPU time of a profile per plugin.
  *
  * Self time goes to the row of the function a sample landed in. A built-in function, such as `performance.now` or a

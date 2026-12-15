@@ -23,22 +23,42 @@ import {
 } from 'vitest';
 
 import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
+import type { PluginSettings } from '../settings/plugin-settings.ts';
 import type { CpuProfileWriter } from './cpu-profile-component.ts';
 import type { CpuProfile } from './cpu-profile.ts';
 
+import { PluginLoadTimes } from '../plugin-load-times/plugin-load-times.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { CpuProfileComponent } from './cpu-profile-component.ts';
 import { CpuProfileModal } from './cpu-profile-modal.ts';
 
 const PROFILE: CpuProfile = { endTime: 1000, nodes: [], startTime: 0 };
+// 2 ms in the known plugin's code, then 1 ms in another plugin's.
+const PLUGIN_PROFILE: CpuProfile = {
+  endTime: 4000,
+  nodes: [
+    { callFrame: { functionName: '(root)', url: '' }, children: [2, 3], id: 1 },
+    { callFrame: { functionName: 'onload', url: 'plugin:known' }, id: 2 },
+    { callFrame: { functionName: 'onload', url: 'plugin:other' }, id: 3 }
+  ],
+  samples: [2, 2, 3],
+  startTime: 0,
+  timeDeltas: [1000, 1000, 1000]
+};
 const DURATION_IN_SECONDS = 5;
 const MILLISECONDS_PER_SECOND = 1000;
 
+interface CpuProfileComponentInternals {
+  readonly setStartupProfileArmed: () => Promise<void>;
+}
+
 interface Harness {
   readonly component: CpuProfileComponent;
+  readonly fireLayoutReady: () => void;
   readonly hide: Mock<() => void>;
   readonly noticeFragments: DocumentFragment[];
   readonly rendererDebugger: MockRendererDebugger;
+  readonly settings: PluginSettings;
   readonly showNotice: Mock;
   readonly write: Mock<(fileName: string, profile: CpuProfile) => string>;
 }
@@ -46,6 +66,10 @@ interface Harness {
 interface HarnessOptions {
   readonly diagnosticsFolder?: string;
   readonly hasDebugger?: boolean;
+  readonly isLayoutReady?: boolean;
+  readonly isStartupProfileArmed?: boolean;
+  readonly pluginLoadTimes?: PluginLoadTimes;
+  readonly profile?: CpuProfile;
   // `default` leaves the writer out, so the component builds its own.
   readonly writer?: 'default' | CpuProfileWriter | null;
 }
@@ -61,11 +85,17 @@ function createHarness(options: HarnessOptions = {}): Harness {
     dataHandler: { loadData: vi.fn().mockResolvedValue(null), saveData: vi.fn().mockResolvedValue(undefined) },
     pluginEventSource: strictProxy<PluginEventSource>({})
   });
-  vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
+  const settings: PluginSettings = {
     ...pluginSettingsComponent.defaultSettings,
     cpuProfileDurationInSeconds: DURATION_IN_SECONDS,
-    memoryDiagnosticsFolder: options.diagnosticsFolder ?? ''
+    memoryDiagnosticsFolder: options.diagnosticsFolder ?? '',
+    shouldProfileNextStartup: options.isStartupProfileArmed ?? false
+  };
+  vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue(settings);
+  vi.spyOn(pluginSettingsComponent, 'editAndSave').mockImplementation(async (editor) => {
+    await editor(settings);
   });
+  const layoutReadyCallbacks: (() => void)[] = [];
 
   let isAttached = false;
   const rendererDebugger = {
@@ -76,7 +106,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
       isAttached = false;
     },
     isAttached: (): boolean => isAttached,
-    sendCommand: vi.fn((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: PROFILE } : {}))
+    sendCommand: vi.fn((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: options.profile ?? PROFILE } : {}))
   };
 
   const hide = vi.fn<() => void>();
@@ -90,14 +120,30 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const write = vi.fn<(fileName: string, profile: CpuProfile) => string>((fileName) => `/tmp/${fileName}`);
 
   const component = new CpuProfileComponent({
-    app: castTo<App>({ plugins: { manifests: { known: { name: 'Known plugin' } } }, vault: { getName: () => 'Vault' } }),
+    app: castTo<App>({
+      plugins: { manifests: { known: { name: 'Known plugin' } } },
+      vault: { getName: () => 'Vault' },
+      workspace: {
+        layoutReady: options.isLayoutReady ?? false,
+        onLayoutReady: (callback: () => void): void => {
+          layoutReadyCallbacks.push(callback);
+        }
+      }
+    }),
     getDebugger: (): null | RendererDebugger => options.hasDebugger === false ? null : rendererDebugger,
+    ...(options.pluginLoadTimes && { pluginLoadTimes: options.pluginLoadTimes }),
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
     pluginSettingsComponent,
     ...(options.writer !== 'default' && { writer: options.writer === undefined ? { write } : options.writer })
   });
 
-  return { component, hide, noticeFragments, rendererDebugger, showNotice, write };
+  function fireLayoutReady(): void {
+    for (const callback of layoutReadyCallbacks) {
+      callback();
+    }
+  }
+
+  return { component, fireLayoutReady, hide, noticeFragments, rendererDebugger, settings, showNotice, write };
 }
 
 describe('CpuProfileComponent', () => {
@@ -124,7 +170,7 @@ describe('CpuProfileComponent', () => {
     await vi.advanceTimersByTimeAsync(DURATION_IN_SECONDS * MILLISECONDS_PER_SECOND);
     const recording = await promise;
 
-    expect(recording).toEqual({ filePath: '/tmp/cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', profile: PROFILE, timestamp: Date.parse('2026-12-08T21:30:00.000Z') });
+    expect(recording).toEqual({ filePath: '/tmp/cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', isStartup: false, profile: PROFILE, timestamp: Date.parse('2026-12-08T21:30:00.000Z') });
     expect(write).toHaveBeenCalledWith('cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', PROFILE);
     expect(rendererDebugger.sendCommand).toHaveBeenCalledWith('Profiler.stop');
     expect(hide).toHaveBeenCalledOnce();
@@ -249,5 +295,131 @@ describe('CpuProfileComponent', () => {
     });
 
     expect(component.canRecord()).toBe(false);
+  });
+
+  describe('startup profile', () => {
+    it('should arm and cancel it, offering the arm only with a debugger and while it is off', async () => {
+      const { component, settings } = createHarness();
+      expect(component.canArmStartupProfile()).toBe(true);
+
+      await component.armStartupProfile();
+      expect(settings.shouldProfileNextStartup).toBe(true);
+      expect(component.isStartupProfileArmed()).toBe(true);
+      expect(component.canArmStartupProfile()).toBe(false);
+
+      await component.cancelStartupProfile();
+      expect(settings.shouldProfileNextStartup).toBe(false);
+      await component.cancelStartupProfile();
+
+      expect(createHarness({ hasDebugger: false }).component.canArmStartupProfile()).toBe(false);
+    });
+
+    it('should record from the start to layout ready, save, disarm, and name the busiest plugins', async () => {
+      const pluginLoadTimes = new PluginLoadTimes();
+      const { component, fireLayoutReady, noticeFragments, rendererDebugger, settings, write } = createHarness({
+        isStartupProfileArmed: true,
+        pluginLoadTimes,
+        profile: PLUGIN_PROFILE
+      });
+      component.load();
+
+      await component.startStartupProfile();
+      // Resolved once the recording runs, so the plugins after this one load into it.
+      expect(rendererDebugger.sendCommand).toHaveBeenLastCalledWith('Profiler.start');
+      expect(rendererDebugger.sendCommand).not.toHaveBeenCalledWith('Profiler.stop');
+      expect(component.isRecording()).toBe(true);
+      expect(pluginLoadTimes.isStartupProfiled()).toBe(true);
+      expect(settings.shouldProfileNextStartup).toBe(true);
+
+      fireLayoutReady();
+      await expect(pluginLoadTimes.getStartupCpuProfilePath()).resolves.toBe('/tmp/startup-cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile');
+
+      expect(write).toHaveBeenCalledWith('startup-cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', PLUGIN_PROFILE);
+      expect(settings.shouldProfileNextStartup).toBe(false);
+      expect(component.isRecording()).toBe(false);
+      expect(component.getLastRecording()).toMatchObject({ isStartup: true, profile: PLUGIN_PROFILE });
+      const notice = noticeFragments.at(-1);
+      expect(notice?.textContent).toContain('Profiled the startup up to layout ready: 4 ms, busy for 3 ms.');
+      expect(notice?.textContent).toContain('Busiest plugins: Known plugin (2 ms), other (1 ms).');
+      notice?.querySelector('button')?.click();
+      expect(CpuProfileModal.prototype.open).toHaveBeenCalledOnce();
+      component.unload();
+    });
+
+    it('should leave out the plugin list when no plugin was busy', async () => {
+      const { component, fireLayoutReady, noticeFragments } = createHarness({ isStartupProfileArmed: true });
+      component.load();
+      await component.startStartupProfile();
+      fireLayoutReady();
+      await vi.runAllTimersAsync();
+
+      expect(noticeFragments.at(-1)?.textContent).not.toContain('Busiest plugins');
+      component.unload();
+    });
+
+    it('should stop at the cap when the layout never gets ready', async () => {
+      const pluginLoadTimes = new PluginLoadTimes();
+      const { component } = createHarness({ isStartupProfileArmed: true, pluginLoadTimes });
+      await component.startStartupProfile();
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      await expect(pluginLoadTimes.getStartupCpuProfilePath()).resolves.not.toBeNull();
+    });
+
+    it('should do nothing when it is not armed, after the startup, or without a debugger, and leave it armed then', async () => {
+      const notArmed = createHarness();
+      await notArmed.component.startStartupProfile();
+      expect(notArmed.rendererDebugger.sendCommand).not.toHaveBeenCalled();
+
+      const afterStartup = createHarness({ isLayoutReady: true, isStartupProfileArmed: true });
+      await afterStartup.component.startStartupProfile();
+      expect(afterStartup.rendererDebugger.sendCommand).not.toHaveBeenCalled();
+      expect(afterStartup.settings.shouldProfileNextStartup).toBe(true);
+
+      // Mobile, sharing the desktop's settings through sync, leaves it armed for the desktop.
+      const pluginLoadTimes = new PluginLoadTimes();
+      const noDebugger = createHarness({ hasDebugger: false, isStartupProfileArmed: true, pluginLoadTimes });
+      await noDebugger.component.startStartupProfile();
+      expect(noDebugger.settings.shouldProfileNextStartup).toBe(true);
+      expect(pluginLoadTimes.isStartupProfiled()).toBe(false);
+      await expect(pluginLoadTimes.getStartupCpuProfilePath()).resolves.toBeNull();
+    });
+
+    it('should report a failed recording, disarm, and not wait for a start that never comes', async () => {
+      const pluginLoadTimes = new PluginLoadTimes();
+      const { component, rendererDebugger, settings, showNotice } = createHarness({ isStartupProfileArmed: true, pluginLoadTimes });
+      rendererDebugger.sendCommand.mockRejectedValueOnce(new Error('boom'));
+
+      await component.startStartupProfile();
+      await expect(pluginLoadTimes.getStartupCpuProfilePath()).resolves.toBeNull();
+      expect(showNotice).toHaveBeenLastCalledWith('Could not profile the startup. See the console for details.');
+      expect(console.error).toHaveBeenCalledWith('Could not profile the startup', expect.anything());
+      expect(settings.shouldProfileNextStartup).toBe(false);
+      expect(component.isRecording()).toBe(false);
+    });
+
+    it('should keep the recording when the disarm cannot be saved, and show no notice once unloaded', async () => {
+      const { component, fireLayoutReady, noticeFragments } = createHarness({ isStartupProfileArmed: true });
+      vi.spyOn(castTo<CpuProfileComponentInternals>(component), 'setStartupProfileArmed').mockRejectedValue(new Error('read-only'));
+
+      await component.startStartupProfile();
+      fireLayoutReady();
+      await vi.runAllTimersAsync();
+
+      expect(console.error).toHaveBeenCalledWith('Could not turn off the startup profile', expect.anything());
+      expect(component.getLastRecording()).toMatchObject({ isStartup: true });
+      expect(noticeFragments).toHaveLength(0);
+    });
+
+    it('should refuse to start while a recording runs', async () => {
+      const pluginLoadTimes = new PluginLoadTimes();
+      const { component } = createHarness({ isStartupProfileArmed: true, pluginLoadTimes });
+      const manual = component.record();
+
+      await component.startStartupProfile();
+      expect(pluginLoadTimes.isStartupProfiled()).toBe(false);
+      component.stop();
+      await manual;
+    });
   });
 });

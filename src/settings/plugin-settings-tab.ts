@@ -341,6 +341,24 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
               this.bind({ propertyName: 'cpuProfileDurationInSeconds', valueComponent: numberComponent });
             });
           }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Record a CPU profile of the next startup, from the load of this plugin to layout ready, then turn this off again ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+            f.createEl('br');
+            f.appendText('This plugin loads first from then on, so every other plugin\'s load is in the profile. The startup is measured too, the profile is saved to the diagnostics folder and linked from the startup history, and a notice names the busiest plugins. The same as ');
+            appendCodeBlock(f, 'Profile the next startup');
+            f.appendText('.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Desktop: Profile the next startup',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({ propertyName: 'shouldProfileNextStartup', valueComponent: toggle });
+            });
+          }
         })
       ]
     });

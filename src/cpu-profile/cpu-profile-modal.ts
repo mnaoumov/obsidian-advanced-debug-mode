@@ -31,12 +31,17 @@ export class CpuProfileModal extends Modal {
   }
 
   public override onOpen(): void {
-    this.setTitle('CPU profile');
+    this.setTitle(this.recording.isStartup ? 'Startup CPU profile' : 'CPU profile');
     this.modalEl.addClass('advanced-debug-mode-cpu-profile');
     const { contentEl } = this;
     contentEl.empty();
 
     const summary = summarizeCpuProfile(this.recording.profile);
+    if (this.recording.isStartup) {
+      contentEl.createEl('p', {
+        text: 'Recorded from the load of this plugin to layout ready, so the plugins that loaded before this one are not in it. Their load is in the plugin load times.'
+      });
+    }
     contentEl.createEl('p', {
       text: `Recorded ${formatMilliseconds(summary.durationInMilliseconds)} at ${new Date(this.recording.timestamp).toLocaleString()}: busy for ${formatMilliseconds(summary.busyTimeInMilliseconds)}, idle for ${formatMilliseconds(summary.idleTimeInMilliseconds)}.`
     });

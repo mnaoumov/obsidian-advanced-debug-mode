@@ -13,6 +13,7 @@ import {
   classifyCallFrame,
   getCpuProfileFileName,
   getSampleDurations,
+  getStartupCpuProfileFileName,
   summarizeCpuProfile
 } from './cpu-profile.ts';
 
@@ -60,6 +61,12 @@ describe('getSampleDurations', () => {
 describe('getCpuProfileFileName', () => {
   it('should leave no colon in the name', () => {
     expect(getCpuProfileFileName(Date.UTC(2026, 11, 8, 21, 30))).toBe('cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile');
+  });
+});
+
+describe('getStartupCpuProfileFileName', () => {
+  it('should set a startup profile apart from one recorded by hand', () => {
+    expect(getStartupCpuProfileFileName(Date.UTC(2026, 11, 8, 21, 30))).toBe('startup-cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile');
   });
 });
 

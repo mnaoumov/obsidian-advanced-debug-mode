@@ -35,6 +35,7 @@ function buildReport(loadTimes: readonly PluginLoadTime[], pluginIdsNotMeasured:
   };
   return buildStartupReport({
     appliedDelayInMilliseconds: 500,
+    cpuProfilePath: '/diagnostics/startup-cpu-profile.cpuprofile',
     enabledPluginCount: 4,
     getMainJsSizeInBytes: (pluginId) => pluginId === 'alpha' ? 2048 : null,
     getManifest: (pluginId) => manifests[pluginId] ?? null,
@@ -131,6 +132,7 @@ describe('formatStartupHistoryLine', () => {
     expect(line.indexOf('\n')).toBe(line.length - 1);
     expect(JSON.parse(line)).toEqual({
       appliedDelayInMilliseconds: 500,
+      cpuProfilePath: '/diagnostics/startup-cpu-profile.cpuprofile',
       enabledPluginCount: 4,
       obsidianVersion: '1.15.1',
       platform: 'windows',

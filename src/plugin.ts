@@ -15,6 +15,8 @@ import {
 } from 'obsidian';
 
 import {
+  CancelStartupProfileCommandHandler,
+  ProfileNextStartupCommandHandler,
   RecordCpuProfileCommandHandler,
   ShowLastCpuProfileCommandHandler,
   StopCpuProfileCommandHandler
@@ -72,8 +74,18 @@ export class Plugin extends PluginBase {
     await pluginSettingsComponent.loadWithPromises();
 
     // Added before anything else that can take time: Obsidian awaits this `onload` before loading the next plugin, so
-    // the patch is in place for every plugin after this one.
+    // the startup CPU profile is recording, and the patch below is in place, for every plugin after this one.
     const pluginLoadTimes = new PluginLoadTimes();
+    const cpuProfileComponent = this.addChild(
+      new CpuProfileComponent({
+        app: this.app,
+        pluginLoadTimes,
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        pluginSettingsComponent
+      })
+    );
+    await cpuProfileComponent.startStartupProfile();
+
     this.addChild(
       new PluginLoadDelaysComponent({
         app: this.app,
@@ -178,14 +190,6 @@ export class Plugin extends PluginBase {
       })
     );
 
-    const cpuProfileComponent = this.addChild(
-      new CpuProfileComponent({
-        app: this.app,
-        pluginNoticeComponent: this.pluginNoticeComponent,
-        pluginSettingsComponent
-      })
-    );
-
     await this.commandHandlerComponent.registerCommandHandlers(() => [
       new OpenSettingsCommandHandler({
         app: this.app,
@@ -210,6 +214,8 @@ export class Plugin extends PluginBase {
       new RecordCpuProfileCommandHandler(cpuProfileComponent),
       new StopCpuProfileCommandHandler(cpuProfileComponent),
       new ShowLastCpuProfileCommandHandler(cpuProfileComponent),
+      new ProfileNextStartupCommandHandler(cpuProfileComponent),
+      new CancelStartupProfileCommandHandler(cpuProfileComponent),
       new OpenBugReportCommandHandler({
         app: this.app,
         gitHubRepo: 'mnaoumov/obsidian-advanced-debug-mode',

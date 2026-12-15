@@ -112,7 +112,8 @@ export class PluginLoadTimesComponent extends ComponentEx {
   }
 
   public override onload(): void {
-    if (this.app.workspace.layoutReady || !this.pluginSettingsComponent.settings.shouldMeasurePluginLoadTimes) {
+    const shouldMeasure = this.pluginSettingsComponent.settings.shouldMeasurePluginLoadTimes || this.pluginLoadTimes.isStartupProfiled();
+    if (this.app.workspace.layoutReady || !shouldMeasure) {
       return;
     }
 
@@ -205,6 +206,8 @@ export class PluginLoadTimesComponent extends ComponentEx {
     const timestamp = Date.now();
     const loadTimes = this.pluginLoadTimes.getStartupLoadTimes();
     const mainJsSizes = await this.getMainJsSizes([...new Set(loadTimes.map((loadTime) => loadTime.pluginId))]);
+    // The recording of a profiled startup ends at layout ready too, and is saved before this resolves.
+    const cpuProfilePath = await this.pluginLoadTimes.getStartupCpuProfilePath();
     if (isUnloaded()) {
       return;
     }
@@ -212,6 +215,7 @@ export class PluginLoadTimesComponent extends ComponentEx {
     const { enabledPlugins, manifests } = this.app.plugins;
     const report = buildStartupReport({
       appliedDelayInMilliseconds: this.pluginLoadTimes.getAppliedStartupDelayInMilliseconds(),
+      cpuProfilePath,
       enabledPluginCount: enabledPlugins.size,
       getMainJsSizeInBytes: (pluginId) => mainJsSizes.get(pluginId) ?? null,
       getManifest: (pluginId) => manifests[pluginId] ?? null,

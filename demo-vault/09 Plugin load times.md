@@ -20,8 +20,10 @@ Obsidian loads plugins one at a time, and only the plugins that load after `Adva
 - **On desktop, a history of startups.** Each measured startup is appended to `startup-history.jsonl`, one JSON object per line, in the same **Diagnostics folder** the memory trail uses ([08 Memory troubleshooting](<./08 Memory troubleshooting.md>)). Left empty, that is `obsidian-advanced-debug-mode/<vault name>` under the system temp folder. A line reads like:
 
   ```json
-  {"appliedDelayInMilliseconds":0,"enabledPluginCount":12,"obsidianVersion":"1.15.1","platform":"windows","plugins":[{"evaluationTimeInMilliseconds":96.1,"id":"example-plugin","loadTimeInMilliseconds":412.3,"mainJsSizeInBytes":1843200,"onloadTimeInMilliseconds":316.2,"version":"1.0.0"}],"pluginsNotMeasured":[],"pluginsTotalInMilliseconds":980.4,"time":"2026-11-27T09:30:00.000Z","timeToLayoutReadyInMilliseconds":2310.7}
+  {"appliedDelayInMilliseconds":0,"cpuProfilePath":null,"enabledPluginCount":12,"obsidianVersion":"1.15.1","platform":"windows","plugins":[{"evaluationTimeInMilliseconds":96.1,"id":"example-plugin","loadTimeInMilliseconds":412.3,"mainJsSizeInBytes":1843200,"onloadTimeInMilliseconds":316.2,"version":"1.0.0"}],"pluginsNotMeasured":[],"pluginsTotalInMilliseconds":980.4,"time":"2026-11-27T09:30:00.000Z","timeToLayoutReadyInMilliseconds":2310.7}
   ```
+
+  `cpuProfilePath` names the CPU profile of a startup recorded by `Profile the next startup` ([11 CPU profile](<./11 CPU profile.md>)), and is `null` for the others.
 
 On mobile there is no history file, so the report has no **Over the recorded startups** section; the notice and the rest of the command still work.
 

@@ -107,6 +107,15 @@ export class PluginLoadTimesModal extends Modal {
       notMeasuredParagraph.appendText('.');
     }
 
+    if (report.cpuProfilePath !== null) {
+      const cpuProfileParagraph = contentEl.createEl('p');
+      cpuProfileParagraph.appendText('This startup was profiled from the load of this plugin to layout ready. The CPU profile is ');
+      appendCodeBlock(cpuProfileParagraph, report.cpuProfilePath);
+      cpuProfileParagraph.appendText('; ');
+      appendCodeBlock(cpuProfileParagraph, 'Show the last CPU profile');
+      cpuProfileParagraph.appendText(' sums its CPU time per plugin, and DevTools opens it in the Performance panel.');
+    }
+
     if (report.plugins.length === 0) {
       return;
     }

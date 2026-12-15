@@ -485,6 +485,48 @@ describe('PluginLoadDelaysComponent', () => {
     );
   });
 
+  it('should move itself first and name the plugins it could not profile while the startup profile is armed', async () => {
+    const { app, showNotice } = await createContext({
+      enabledPluginIds: ['plugin-a', OWN_ID],
+      loadedPluginIds: ['plugin-a', OWN_ID],
+      settings: { shouldProfileNextStartup: true }
+    });
+
+    expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
+    expect(getNoticeText(showNotice)).toBe(
+      'These plugins loaded before Advanced Debug Mode, so their loading was not profiled: Alpha. The load order is fixed now; reload Obsidian to have them profiled too.Reload'
+    );
+  });
+
+  it('should move itself first and offer a reload when the startup profile is armed', async () => {
+    const { app, pluginSettingsComponent, showNotice } = await createContext({ enabledPluginIds: ['plugin-a', OWN_ID] });
+
+    await pluginSettingsComponent.editAndSave((settings) => {
+      settings.shouldProfileNextStartup = true;
+    });
+    await waitForAllAsyncOperations();
+    expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
+    expect(getNoticeText(showNotice)).toBe(
+      'The next startup is profiled, from the load of this plugin to layout ready. Reload Obsidian to profile it.Reload'
+    );
+  });
+
+  it('should measure a profiled startup with the measurement off, and nothing after it', async () => {
+    const LOAD_MS = 40;
+    vi.useFakeTimers();
+    const startup = await createContext({ loadTimeInMilliseconds: LOAD_MS });
+    startup.pluginLoadTimes.setStartupCpuProfilePath(Promise.resolve(null));
+    await startup.app.plugins.loadPlugin('plugin-a');
+    expect(startup.pluginLoadTimes.getStartupLoadTimes()).toEqual([
+      expect.objectContaining({ isStartup: true, loadTimeInMilliseconds: LOAD_MS, pluginId: 'plugin-a' })
+    ]);
+
+    const later = await createContext({ isLayoutReady: true, loadTimeInMilliseconds: LOAD_MS });
+    later.pluginLoadTimes.setStartupCpuProfilePath(Promise.resolve(null));
+    await later.app.plugins.loadPlugin('plugin-a');
+    expect(later.pluginLoadTimes.getLaterLoadTimes()).toEqual([]);
+  });
+
   it('should time a load with performance.now() by default', async () => {
     const { app, pluginLoadTimes } = await createContext({ settings: { shouldMeasurePluginLoadTimes: true }, shouldUseDefaultClock: true });
     await app.plugins.loadPlugin('plugin-a');

@@ -17,6 +17,8 @@ interface ProfilerStopResult {
 interface RecordCpuProfileParams {
   readonly debugger: RendererDebugger;
   readonly durationInMilliseconds: number;
+  // Called once `Profiler.start` has returned, so a caller can wait for the recording to be running.
+  readonly onStarted?: () => void;
   // Ends the recording early; the profile up to that moment is still returned.
   readonly signal: AbortSignal;
 }
@@ -32,7 +34,7 @@ interface RecordCpuProfileParams {
  * @returns The profile.
  */
 export async function recordCpuProfile(params: RecordCpuProfileParams): Promise<CpuProfile> {
-  const { debugger: cdp, durationInMilliseconds, signal } = params;
+  const { debugger: cdp, durationInMilliseconds, onStarted, signal } = params;
   // The freeze profiler, when it runs, records on the same session at a coarser interval, so it steps aside here.
   return withExclusiveProfiler(cdp, async () => {
     const releaseAttachment = acquireDebuggerAttachment(cdp);
@@ -41,6 +43,7 @@ export async function recordCpuProfile(params: RecordCpuProfileParams): Promise<
       await cdp.sendCommand('Profiler.enable');
       await cdp.sendCommand('Profiler.setSamplingInterval', { interval: DEFAULT_SAMPLING_INTERVAL_IN_MICROSECONDS });
       await cdp.sendCommand('Profiler.start');
+      onStarted?.();
       // An abort only ends the wait early, so the profile recorded up to then is still returned.
       await waitOrAbort(durationInMilliseconds, signal);
       const result = await cdp.sendCommand('Profiler.stop') as ProfilerStopResult;
