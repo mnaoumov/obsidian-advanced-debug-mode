@@ -268,6 +268,12 @@ Read in Obsidian 1.15.0's `app.js` (`Plugins.initialize` / `enablePlugin` / `loa
 
 ## Testing notes
 
+### A clipboard write is faked on the clipboard object, not on `navigator`
+
+- **The OS clipboard needs a focused window**, which an integration run does not guarantee, so a test of a command that copies replaces `writeText` for the run and reads back what it was given.
+- **`navigator.clipboard` cannot be redefined in the Electron renderer**, so the fake goes on `activeWindow.navigator.clipboard` itself with `Object.defineProperty(clipboard, 'writeText', ...)`, and is removed with `Reflect.deleteProperty` afterwards (`copy-performance-report.cross-platform.integration.test.ts`).
+- The command writes through `activeWindow.navigator.clipboard`, never the bare `navigator`, which `n/no-unsupported-features/node-builtins` flags.
+
 ### The mobile screenshot capture suite
 
 The four mobile frames are captured by **two different routes**, and which route a frame takes is a decision about that frame rather than a style choice:
