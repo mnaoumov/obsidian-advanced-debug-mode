@@ -46,6 +46,7 @@ import { MemoryMonitorComponent } from './memory/memory-monitor-component.ts';
 import { NoticeLoggerComponent } from './notices/notice-logger-component.ts';
 import { AbortSharedOperationCommandHandler } from './operations/abort-shared-operation-command.ts';
 import { LongRunningTasksComponent } from './operations/long-running-tasks-component.ts';
+import { CopyPerformanceReportCommandHandler } from './performance-report/copy-performance-report-command.ts';
 import { OpenPluginDebugMessagesViewCommandHandler } from './plugin-debug-messages/open-plugin-debug-messages-view-command.ts';
 import {
   openPluginDebugMessagesView,
@@ -216,6 +217,16 @@ export class Plugin extends PluginBase {
       new ShowLastCpuProfileCommandHandler(cpuProfileComponent),
       new ProfileNextStartupCommandHandler(cpuProfileComponent),
       new CancelStartupProfileCommandHandler(cpuProfileComponent),
+      new CopyPerformanceReportCommandHandler({
+        app: this.app,
+        freezeMonitorComponent,
+        memoryMonitorComponent,
+        pluginId: this.manifest.id,
+        pluginLoadTimesComponent,
+        pluginName: this.manifest.name,
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        pluginSettingsComponent
+      }),
       new OpenBugReportCommandHandler({
         app: this.app,
         gitHubRepo: 'mnaoumov/obsidian-advanced-debug-mode',
