@@ -22,3 +22,4 @@ Welcome to the [Advanced Debug Mode](https://github.com/mnaoumov/obsidian-advanc
 - [10 Freeze monitor](<./10 Freeze monitor.md>)
 - [11 CPU profile](<./11 CPU profile.md>)
 - [12 Performance report](<./12 Performance report.md>)
+- [13 Startup bisect](<./13 Startup bisect.md>)

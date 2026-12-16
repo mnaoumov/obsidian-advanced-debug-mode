@@ -61,6 +61,12 @@ import { PluginLoadTimes } from './plugin-load-times/plugin-load-times.ts';
 import { ShowPluginLoadTimesCommandHandler } from './plugin-load-times/show-plugin-load-times-command.ts';
 import { PluginSettingsComponent } from './settings/plugin-settings-component.ts';
 import { PluginSettingsTab } from './settings/plugin-settings-tab.ts';
+import {
+  CancelStartupBisectCommandHandler,
+  ShowStartupBisectResultCommandHandler,
+  StartStartupBisectCommandHandler
+} from './startup-bisect/startup-bisect-commands.ts';
+import { StartupBisectComponent } from './startup-bisect/startup-bisect-component.ts';
 
 export class Plugin extends PluginBase {
   protected override async onloadImpl(): Promise<void> {
@@ -103,6 +109,15 @@ export class Plugin extends PluginBase {
         pluginLoadTimes,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginSettingsComponent
+      })
+    );
+
+    const startupBisectComponent = this.addChild(
+      new StartupBisectComponent({
+        app: this.app,
+        pluginId: this.manifest.id,
+        pluginLoadTimes,
+        pluginNoticeComponent: this.pluginNoticeComponent
       })
     );
 
@@ -217,6 +232,9 @@ export class Plugin extends PluginBase {
       new ShowLastCpuProfileCommandHandler(cpuProfileComponent),
       new ProfileNextStartupCommandHandler(cpuProfileComponent),
       new CancelStartupProfileCommandHandler(cpuProfileComponent),
+      new StartStartupBisectCommandHandler(startupBisectComponent),
+      new CancelStartupBisectCommandHandler(startupBisectComponent),
+      new ShowStartupBisectResultCommandHandler(startupBisectComponent),
       new CopyPerformanceReportCommandHandler({
         app: this.app,
         freezeMonitorComponent,
