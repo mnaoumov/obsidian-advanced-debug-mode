@@ -14,6 +14,7 @@ import type {
   LongAnimationFrameEntryLike
 } from './freeze-monitor.ts';
 
+import { CommandActivityTracker } from '../diagnostics/command-activity.ts';
 import { getDiagnosticsFolder } from '../diagnostics/diagnostics-folder.ts';
 import { FreezeHistoryModal } from './freeze-history-modal.ts';
 import {
@@ -68,14 +69,8 @@ interface PerformanceObserverLike {
   readonly observe: (options: PerformanceObserverInit) => void;
 }
 
-interface RunningCommand {
-  readonly id: string;
-  readonly startedAt: number;
-}
-
 const FREEZE_TRAIL_FILE_NAME = 'freeze-trail.jsonl';
 const HISTORY_CAPACITY = 500;
-const MILLISECONDS_IN_SECOND = 1000;
 const STATUS_BAR_CLASS = 'advanced-debug-mode-freeze-status';
 
 /**
@@ -89,12 +84,12 @@ const STATUS_BAR_CLASS = 'advanced-debug-mode-freeze-status';
 export class FreezeMonitorComponent extends MonkeyAroundComponent implements FreezeProfilerHost {
   private readonly addStatusBarItem: () => HTMLElement;
   private readonly app: App;
+  private readonly commandActivityTracker: CommandActivityTracker;
   private readonly createFreezeProfiler: ((host: FreezeProfilerHost) => FreezeProfilerComponent) | null;
   // Built once and added again on each load, so its records, its window and its notice cooldown outlive a reload.
   private freezeProfiler: FreezeProfilerComponent | null = null;
   private readonly history = new FreezeHistory(HISTORY_CAPACITY);
   private isTrailFailureLogged = false;
-  private lastCommand: null | RunningCommand = null;
   private readonly now: () => number;
   private observedEntryType: FreezeEntryType | null = null;
   private readonly performanceNow: () => number;
@@ -113,6 +108,7 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     this.performanceObserverApi = params.performanceObserverApi ?? getBrowserPerformanceObserverApi();
     this.pluginSettingsComponent = params.pluginSettingsComponent;
     this.trailWriter = params.trailWriter;
+    this.commandActivityTracker = new CommandActivityTracker(this.now);
   }
 
   /**
@@ -141,17 +137,12 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   }
 
   /**
-   * What was running: the last command and how long ago it started, or an empty string.
+   * What was running: the last command and whether it still runs, or an empty string.
    *
    * @returns The text.
    */
   public getActivity(): string {
-    if (!this.lastCommand) {
-      return '';
-    }
-
-    const seconds = Math.round((this.now() - this.lastCommand.startedAt) / MILLISECONDS_IN_SECOND);
-    return `command ${this.lastCommand.id} ${String(seconds)}s ago`;
+    return this.commandActivityTracker.getActivity();
   }
 
   /**
@@ -209,10 +200,7 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     this.registerMethodPatch({
       $object: this.app.commands,
       methodName: 'executeCommand',
-      patchHandler: ({ fallback, originalArguments: [command] }) => {
-        this.lastCommand = { id: command.id, startedAt: this.now() };
-        return fallback();
-      }
+      patchHandler: ({ originalArguments: [command, ...rest], originalMethodBound }) => originalMethodBound(this.commandActivityTracker.wrapCommand(command), ...rest)
     });
 
     const statusBarItem = this.addStatusBarItem();

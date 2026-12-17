@@ -20,7 +20,7 @@ import {
 } from './freeze-monitor.ts';
 
 const TIME_ORIGIN = Date.UTC(2026, 11, 8, 12, 0, 0);
-const CONTEXT = { activity: 'command app:reload 2s ago', timeOrigin: TIME_ORIGIN };
+const CONTEXT = { activity: 'command app:reload ended 2s ago (ran 0s)', timeOrigin: TIME_ORIGIN };
 
 function getPluginName(pluginId: string): null | string {
   return pluginId === 'known' ? 'Known plugin' : null;

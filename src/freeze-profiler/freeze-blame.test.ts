@@ -47,7 +47,7 @@ const ANALYSIS: FreezeSegmentAnalysis = {
 };
 
 const RECORD: FreezeProfileRecord = {
-  activity: 'command app:reload 3s ago',
+  activity: 'command app:reload ended 3s ago (ran 0s)',
   analysis: ANALYSIS,
   overheadInMilliseconds: 42.345,
   profileFilePath: '/tmp/freeze-profile.cpuprofile',
@@ -142,7 +142,7 @@ describe('formatFreezeProfileTrailLine', () => {
 
     expect(line.endsWith('\n')).toBe(true);
     expect(JSON.parse(line)).toEqual({
-      activity: 'command app:reload 3s ago',
+      activity: 'command app:reload ended 3s ago (ran 0s)',
       blockedTimeInMilliseconds: 8000,
       entryType: 'cpu-profile',
       freezeCount: 2,
@@ -178,7 +178,7 @@ describe('formatFreezeProfileReport', () => {
       '    at walk plugin:vault-caretaker:10',
       '    at run app.js:5',
       '- Obsidian 0.6 s, 8%',
-      'Last activity: command app:reload 3s ago',
+      'Last activity: command app:reload ended 3s ago (ran 0s)',
       'Profile: /tmp/freeze-profile.cpuprofile',
       '',
       formatFreezeProfileSummary(RECORD),

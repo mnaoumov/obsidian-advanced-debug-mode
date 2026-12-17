@@ -7,23 +7,30 @@ import {
 } from 'vitest';
 
 import type { DesktopMemoryMonitorComponent } from './desktop-memory-monitor-component.ts';
-import type { MemorySample } from './memory-monitor.ts';
+import type {
+  MemorySample,
+  VaultEventCounts
+} from './memory-monitor.ts';
 
 import { MemoryHistoryModal } from './memory-history-modal.ts';
-import { BYTES_IN_MEGABYTE } from './memory-monitor.ts';
+import {
+  BYTES_IN_MEGABYTE,
+  createEmptyVaultEventCounts
+} from './memory-monitor.ts';
 
 const GIGABYTE = 1024 * BYTES_IN_MEGABYTE;
 const MINUTE = 60_000;
 
-function createSample(timestamp: number, usedHeapBytes: number): MemorySample {
+function createSample(timestamp: number, usedHeapBytes: number, vaultEvents?: VaultEventCounts): MemorySample {
   return {
-    activity: 'command app:reload 3s ago',
+    activity: 'command app:reload ended 3s ago (ran 0s)',
     externalBytes: 0,
     heapLimitBytes: 4 * GIGABYTE,
     residentSetSizeBytes: 2 * GIGABYTE,
     timestamp,
     totalHeapBytes: usedHeapBytes,
-    usedHeapBytes
+    usedHeapBytes,
+    vaultEvents: vaultEvents ?? createEmptyVaultEventCounts()
   };
 }
 
@@ -49,13 +56,16 @@ describe('MemoryHistoryModal', () => {
   });
 
   it('should list the samples newest first, with the growth rate', () => {
-    const modal = openModal([createSample(0, GIGABYTE), createSample(MINUTE, 2 * GIGABYTE)]);
+    const modal = openModal([
+      createSample(0, GIGABYTE),
+      createSample(MINUTE, 2 * GIGABYTE, { create: 0, delete: 250, metadataChanged: 0, modify: 0, rename: 40 })
+    ]);
 
     expect(modal.contentEl.textContent).toContain('Heap growth over the history: 1.00 GB/min up.');
     const rows = [...modal.contentEl.querySelectorAll(':scope tbody tr')].map((row) => [...row.querySelectorAll('td')].slice(1).map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ['2.00 GB', '50%', '2.00 GB', '2.00 GB', 'command app:reload 3s ago'],
-      ['1.00 GB', '25%', '1.00 GB', '2.00 GB', 'command app:reload 3s ago']
+      ['2.00 GB', '50%', '2.00 GB', '2.00 GB', 'command app:reload ended 3s ago (ran 0s)', 'delete 250, rename 40'],
+      ['1.00 GB', '25%', '1.00 GB', '2.00 GB', 'command app:reload ended 3s ago (ran 0s)', '']
     ]);
   });
 

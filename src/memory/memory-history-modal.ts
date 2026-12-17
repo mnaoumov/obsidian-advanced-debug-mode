@@ -7,6 +7,7 @@ import type { DesktopMemoryMonitorComponent } from './desktop-memory-monitor-com
 
 import {
   formatBytes,
+  formatVaultEventCounts,
   getHeapGrowthPerMinute,
   getHeapUsageInPercent
 } from './memory-monitor.ts';
@@ -50,7 +51,7 @@ export class MemoryHistoryModal extends Modal {
 
     const table = contentEl.createEl('table');
     const headerRow = table.createEl('thead').createEl('tr');
-    for (const header of ['Time', 'Used heap', 'Of limit', 'Total heap', 'RSS', 'Activity']) {
+    for (const header of ['Time', 'Used heap', 'Of limit', 'Total heap', 'RSS', 'Activity', 'Vault events']) {
       headerRow.createEl('th', { text: header });
     }
 
@@ -63,6 +64,7 @@ export class MemoryHistoryModal extends Modal {
       row.createEl('td', { text: formatBytes(sample.totalHeapBytes) });
       row.createEl('td', { text: formatBytes(sample.residentSetSizeBytes) });
       row.createEl('td', { text: sample.activity });
+      row.createEl('td', { text: formatVaultEventCounts(sample.vaultEvents) });
     }
   }
 }

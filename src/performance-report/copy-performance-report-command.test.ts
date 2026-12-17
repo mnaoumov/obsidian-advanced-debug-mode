@@ -92,7 +92,8 @@ function createSample(timestamp: number, usedMegabytes: number): MemorySample {
     residentSetSizeBytes: 0,
     timestamp,
     totalHeapBytes: usedMegabytes * BYTES_IN_MEGABYTE,
-    usedHeapBytes: usedMegabytes * BYTES_IN_MEGABYTE
+    usedHeapBytes: usedMegabytes * BYTES_IN_MEGABYTE,
+    vaultEvents: { create: 0, delete: 0, metadataChanged: 0, modify: 0, rename: 0 }
   };
 }
 

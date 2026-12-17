@@ -18,8 +18,18 @@ import {
 } from 'vitest';
 
 interface TrailRecord {
+  readonly activity: string;
   readonly event?: string;
   readonly heapLimitBytes: number;
+  readonly vaultEvents: VaultEventCountsRecord;
+}
+
+interface VaultEventCountsRecord {
+  readonly create: number;
+  readonly delete: number;
+  readonly metadataChanged: number;
+  readonly modify: number;
+  readonly rename: number;
 }
 
 const SAMPLES_TIMEOUT_IN_MILLISECONDS = 20_000;
@@ -27,6 +37,9 @@ const SNAPSHOT_TIMEOUT_IN_MILLISECONDS = 100_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 180_000;
 const MINIMUM_SAMPLE_COUNT = 3;
 const PROBE_ID = 'advanced-debug-mode-allocation-probe';
+const SLOW_COMMAND_ID = 'advanced-debug-mode-it:slow-command';
+const PROBE_FOLDER = 'advanced-debug-mode-memory-it';
+const PROBE_FILE_COUNT = 3;
 
 // The repo namespace as these tests use it: probes keep their values in its `testFixtures` record (G253).
 interface TestFixturesNamespace {
@@ -91,6 +104,87 @@ describe('Memory monitor', () => {
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
         }
+      });
+      rmSync(folder, { force: true, recursive: true });
+    }
+  });
+
+  // What only the real app can show: that Obsidian's own `executeCommand` runs a command through the stand-in the monitor
+  // hands it, so an async command reads as running until its promise settles, and that the real vault events reach the
+  // counters.
+  it('should say whether the last command still runs, and count the vault events per sample', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'adm-memory-activity-it-'));
+    const trailPath = join(folder, 'memory-trail.jsonl');
+
+    function readTrail(): TrailRecord[] {
+      return existsSync(trailPath) ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord) : [];
+    }
+
+    try {
+      await evalInObsidian({
+        async callback({ app, commandId, folder: diagnosticsFolder }): Promise<void> {
+          await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
+            memoryDiagnosticsFolder: diagnosticsFolder,
+            memorySampleIntervalInSeconds: 1,
+            shouldMonitorMemory: true
+          });
+          await app.plugins.disablePlugin('advanced-debug-mode');
+          await app.plugins.enablePlugin('advanced-debug-mode');
+          app.commands.addCommand({
+            async callback(): Promise<void> {
+              await sleep(3000);
+            },
+            id: commandId,
+            name: 'Slow command'
+          });
+        },
+        input: { commandId: SLOW_COMMAND_ID, folder }
+      });
+
+      await pollInObsidian({
+        input: { commandId: SLOW_COMMAND_ID, fileCount: PROBE_FILE_COUNT, probeFolder: PROBE_FOLDER },
+        poll: () => true,
+        start: async ({ app, commandId, fileCount, probeFolder }) => {
+          app.commands.executeCommandById(commandId);
+          await app.vault.createFolder(probeFolder);
+          for (let index = 0; index < fileCount; index++) {
+            await app.vault.create(`${probeFolder}/note-${String(index)}.md`, 'probe');
+          }
+
+          const probe = app.vault.getAbstractFileByPath(probeFolder);
+          if (probe) {
+            await app.vault.delete(probe, true);
+          }
+        },
+        timeoutInMilliseconds: SAMPLES_TIMEOUT_IN_MILLISECONDS,
+        until: () => readTrail().some((record) => record.activity.includes(' ended '))
+      });
+
+      const records = readTrail();
+      const createdCount = records.reduce((total, record) => total + record.vaultEvents.create, 0);
+      const deletedCount = records.reduce((total, record) => total + record.vaultEvents.delete, 0);
+      const endedActivity = records.find((record) => record.activity.includes(' ended '))?.activity ?? '';
+
+      expect(records.some((record) => record.activity.startsWith(`command ${SLOW_COMMAND_ID} running `))).toBe(true);
+      expect(endedActivity.startsWith(`command ${SLOW_COMMAND_ID} ended `)).toBe(true);
+      expect(endedActivity).toMatch(/\(ran [34]s\)$/);
+      // The folder and its notes.
+      expect(createdCount).toBeGreaterThanOrEqual(PROBE_FILE_COUNT + 1);
+      expect(deletedCount).toBeGreaterThanOrEqual(1);
+    } finally {
+      await evalInObsidian({
+        async callback({ app, commandId, probeFolder }): Promise<void> {
+          app.commands.removeCommand(commandId);
+          const probe = app.vault.getAbstractFileByPath(probeFolder);
+          if (probe) {
+            await app.vault.delete(probe, true);
+          }
+
+          await app.plugins.getPlugin('advanced-debug-mode')?.saveData({});
+          await app.plugins.disablePlugin('advanced-debug-mode');
+          await app.plugins.enablePlugin('advanced-debug-mode');
+        },
+        input: { commandId: SLOW_COMMAND_ID, probeFolder: PROBE_FOLDER }
       });
       rmSync(folder, { force: true, recursive: true });
     }

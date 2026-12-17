@@ -13,6 +13,7 @@ import {
   formatBytes,
   formatStatusBarText,
   formatTrailLine,
+  formatVaultEventCounts,
   getAllocationProfileFileName,
   getExposedGc,
   getHeapGrowthPerMinute,
@@ -41,6 +42,7 @@ function createSample(overrides: Partial<MemorySample> = {}): MemorySample {
     timestamp: TIMESTAMP,
     totalHeapBytes: 0,
     usedHeapBytes: GIGABYTE,
+    vaultEvents: { create: 0, delete: 0, metadataChanged: 0, modify: 0, rename: 0 },
     ...overrides
   };
 }
@@ -79,12 +81,18 @@ describe('formatStatusBarText', () => {
 
 describe('formatTrailLine', () => {
   it('should write one JSON object per line, time first', () => {
-    const line = formatTrailLine(createSample({ activity: 'command app:reload 3s ago' }), 'start');
+    const line = formatTrailLine(
+      createSample({
+        activity: 'command app:reload ended 3s ago (ran 80s)',
+        vaultEvents: { create: 1, delete: 250, metadataChanged: 7, modify: 3, rename: 40 }
+      }),
+      'start'
+    );
 
     expect(line.endsWith('\n')).toBe(true);
     expect(line.startsWith('{"time":"2026-11-06T22:15:30.123Z","event":"start"')).toBe(true);
     expect(JSON.parse(line)).toEqual({
-      activity: 'command app:reload 3s ago',
+      activity: 'command app:reload ended 3s ago (ran 80s)',
       event: 'start',
       externalBytes: 0,
       heapLimitBytes: LIMIT,
@@ -92,12 +100,21 @@ describe('formatTrailLine', () => {
       time: '2026-11-06T22:15:30.123Z',
       totalHeapBytes: 0,
       usedHeapBytes: GIGABYTE,
-      usedPercent: 25
+      usedPercent: 25,
+      vaultEvents: { create: 1, delete: 250, metadataChanged: 7, modify: 3, rename: 40 }
     });
   });
 
   it('should leave the event out when there is none', () => {
     expect(JSON.parse(formatTrailLine(createSample()))).not.toHaveProperty('event');
+  });
+});
+
+describe('formatVaultEventCounts', () => {
+  it('should name only the events that happened, and nothing when none did', () => {
+    expect(formatVaultEventCounts({ create: 1, delete: 250, metadataChanged: 7, modify: 0, rename: 40 }))
+      .toBe('create 1, delete 250, rename 40, metadata changed 7');
+    expect(formatVaultEventCounts({ create: 0, delete: 0, metadataChanged: 0, modify: 0, rename: 0 })).toBe('');
   });
 });
 
