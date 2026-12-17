@@ -6,9 +6,11 @@ import type {
 } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import { noopAsync } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import { join } from 'node:path';
+import { Events } from 'obsidian';
 import {
   afterEach,
   beforeEach,
@@ -44,12 +46,14 @@ interface Harness {
   readonly executeCommand: Mock<(command: Command) => boolean>;
   readonly fs: MockFs;
   readonly heap: MutableHeap;
+  readonly metadataCache: Events;
   readonly now: MutableClock;
   readonly onStatusBarClick: Mock<() => void>;
   readonly sessionState: MemoryMonitorSessionState;
   readonly showNotice: Mock;
   readonly statusBarItem: HTMLElement;
   readonly v8: MockV8;
+  readonly vault: Events;
 }
 
 interface HarnessOptions {
@@ -135,7 +139,15 @@ function createHarness(options: HarnessOptions = {}): Harness {
     writeHeapSnapshot: vi.fn((filePath: string) => filePath)
   };
   /* eslint-enable camelcase -- V8's own field names. */
-  const commands: MockCommands = { executeCommand: vi.fn<(command: Command) => boolean>(() => true) };
+  // Like Obsidian's own: runs the callback and drops what it returns.
+  const commands: MockCommands = {
+    executeCommand: vi.fn<(command: Command) => boolean>((command) => {
+      command.callback?.();
+      return true;
+    })
+  };
+  const vault = new Events();
+  const metadataCache = new Events();
   const statusBarItem = createDiv();
   document.body.append(statusBarItem);
   const onStatusBarClick = vi.fn<() => void>();
@@ -144,7 +156,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
 
   const component = new DesktopMemoryMonitorComponent({
     addStatusBarItem: (): HTMLElement => statusBarItem,
-    app: castTo<App>({ commands }),
+    app: castTo<App>({ commands, metadataCache, vault }),
     defaultDiagnosticsFolder: DEFAULT_FOLDER,
     fs: castTo<DesktopMemoryMonitorComponentParams['fs']>(fs),
     getResidentSetSizeInBytes: (): number => 2 * GIGABYTE,
@@ -158,7 +170,22 @@ function createHarness(options: HarnessOptions = {}): Harness {
     v8: castTo<DesktopMemoryMonitorComponentParams['v8']>(v8)
   });
 
-  return { appendedLines, commands, component, executeCommand: commands.executeCommand, fs, heap, now, onStatusBarClick, sessionState, showNotice, statusBarItem, v8 };
+  return {
+    appendedLines,
+    commands,
+    component,
+    executeCommand: commands.executeCommand,
+    fs,
+    heap,
+    metadataCache,
+    now,
+    onStatusBarClick,
+    sessionState,
+    showNotice,
+    statusBarItem,
+    v8,
+    vault
+  };
 }
 
 const PROFILE: SamplingHeapProfile = {
@@ -179,6 +206,26 @@ const PROFILE: SamplingHeapProfile = {
     selfSize: 0
   }
 };
+
+interface Deferred {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+}
+
+function createDeferred(): Deferred {
+  const resolvers: (() => void)[] = [];
+  const promise = new Promise<void>((resolvePromise) => {
+    resolvers.push(resolvePromise);
+  });
+  return {
+    promise,
+    resolve(): void {
+      for (const resolvePromise of resolvers) {
+        resolvePromise();
+      }
+    }
+  };
+}
 
 function createHeapProfilerClient(): MockHeapProfilerClient {
   const startSampling = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -237,17 +284,76 @@ describe('DesktopMemoryMonitorComponent', () => {
     expect(statusBarItem.isConnected).toBe(false);
   });
 
-  it('should name the last command in the samples', () => {
+  it('should name the last command in the samples, and say that a synchronous one has ended', () => {
     const { commands, component, executeCommand, now } = createHarness();
     component.load();
+    expect(component.getHistory().at(-1)?.activity).toBe('');
 
-    commands.executeCommand(castTo<Command>({ id: 'app:reload' }));
+    const callback = vi.fn();
+    const command = castTo<Command>({ callback, id: 'app:reload' });
+    commands.executeCommand(command);
     expect(executeCommand).toHaveBeenCalledOnce();
+    expect(callback).toHaveBeenCalledOnce();
+    // The command object Obsidian holds is left as it was.
+    expect(command.callback).toBe(callback);
 
     const SECONDS = 3;
     now.value += SECONDS * MILLISECONDS_IN_SECOND;
     sampleNow();
-    expect(component.getHistory().at(-1)?.activity).toBe('command app:reload 3s ago');
+    expect(component.getHistory().at(-1)?.activity).toBe('command app:reload ended 3s ago (ran 0s)');
+    component.unload();
+  });
+
+  it('should say that an async command still runs until its promise settles', async () => {
+    const { commands, component, now } = createHarness();
+    component.load();
+
+    const { promise, resolve } = createDeferred();
+    commands.executeCommand(castTo<Command>({ callback: async () => promise, id: 'plugin:check-consistency' }));
+
+    const RUN_SECONDS = 42;
+    now.value += RUN_SECONDS * MILLISECONDS_IN_SECOND;
+    sampleNow();
+    expect(component.getHistory().at(-1)?.activity).toBe('command plugin:check-consistency running 42s');
+
+    const MORE_SECONDS = 38;
+    now.value += MORE_SECONDS * MILLISECONDS_IN_SECOND;
+    resolve();
+    await promise;
+    await noopAsync();
+    await noopAsync();
+
+    const AFTER_SECONDS = 300;
+    now.value += AFTER_SECONDS * MILLISECONDS_IN_SECOND;
+    sampleNow();
+    expect(component.getHistory().at(-1)?.activity).toBe('command plugin:check-consistency ended 300s ago (ran 80s)');
+    component.unload();
+  });
+
+  it('should count the vault events since the previous sample, and stop counting on unload', () => {
+    const { appendedLines, component, metadataCache, vault } = createHarness();
+    component.load();
+
+    vault.trigger('create');
+    vault.trigger('modify');
+    vault.trigger('modify');
+    const DELETES = 250;
+    for (let index = 0; index < DELETES; index++) {
+      vault.trigger('delete');
+    }
+    vault.trigger('rename');
+    metadataCache.trigger('changed');
+    sampleNow();
+    expect(component.getHistory().at(-1)?.vaultEvents).toEqual({ create: 1, delete: 250, metadataChanged: 1, modify: 2, rename: 1 });
+    expect(JSON.parse(appendedLines.at(-1) ?? '')).toMatchObject({ vaultEvents: { create: 1, delete: 250, metadataChanged: 1, modify: 2, rename: 1 } });
+
+    sampleNow();
+    expect(component.getHistory().at(-1)?.vaultEvents).toEqual({ create: 0, delete: 0, metadataChanged: 0, modify: 0, rename: 0 });
+
+    component.unload();
+    vault.trigger('delete');
+    component.load();
+    expect(component.getHistory().at(-1)?.vaultEvents).toEqual({ create: 0, delete: 0, metadataChanged: 0, modify: 0, rename: 0 });
     component.unload();
   });
 

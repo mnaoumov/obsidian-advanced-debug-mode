@@ -9,7 +9,7 @@ A **freeze** is a frame, or a task where frames are not reported, that kept Obsi
 - **Duration**: how long the frame took.
 - **Blocking**: the part of it that blocked input, which is what you feel as a stutter.
 - **Attributed to**: whose code ran, as far as Chromium says. Obsidian's own scripts show as **Obsidian**, a script with any other URL shows its URL, and the rest is **Not attributed**.
-- **Activity**: the last command run, and how long before the freeze, such as `command app:reload 2s ago`.
+- **Activity**: the last command run, and whether it was still running at the freeze, such as `command app:reload running 2s` or `command app:reload ended 2s ago (ran 0s)`. An async command runs until the promise it returned settles.
 
 > [!WARNING] Chromium does not attribute plugin code
 >

@@ -1,8 +1,5 @@
 import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
-import type {
-  App,
-  Command
-} from 'obsidian';
+import type { App } from 'obsidian';
 
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
 import {
@@ -12,14 +9,19 @@ import {
 
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import type { HeapProfilerClient } from './heap-profiler-client.ts';
-import type { MemorySample } from './memory-monitor.ts';
+import type {
+  MemorySample,
+  VaultEventCounts
+} from './memory-monitor.ts';
 
+import { CommandActivityTracker } from '../diagnostics/command-activity.ts';
 import {
   formatAllocationSummary,
   summarizeAllocationsBySource
 } from './allocation-profile.ts';
 import {
   BYTES_IN_MEGABYTE,
+  createEmptyVaultEventCounts,
   formatBytes,
   formatStatusBarText,
   formatTrailLine,
@@ -57,6 +59,10 @@ interface DesktopMemoryMonitorComponentConstructorParams {
   readonly sessionState: MemoryMonitorSessionState;
   readonly v8: NodeV8;
 }
+type MutableVaultEventCounts = {
+  -readonly [Key in keyof VaultEventCounts]: VaultEventCounts[Key];
+};
+
 // The Node.js built-ins this component uses, narrowed to what it calls. The facade `require()`s them behind
 // `Platform.isDesktop` and hands them down, so no module reaches them through a static import.
 type NodeFs = Pick<typeof import('node:fs'), 'appendFileSync' | 'mkdirSync' | 'renameSync' | 'statfsSync' | 'statSync' | 'writeFileSync'>;
@@ -64,11 +70,6 @@ type NodeFs = Pick<typeof import('node:fs'), 'appendFileSync' | 'mkdirSync' | 'r
 type NodePath = Pick<typeof import('node:path'), 'join'>;
 
 type NodeV8 = Pick<typeof import('node:v8'), 'getHeapSpaceStatistics' | 'getHeapStatistics' | 'writeHeapSnapshot'>;
-
-interface RunningCommand {
-  readonly id: string;
-  readonly startedAt: number;
-}
 
 const MEMORY_TRAIL_FILE_NAME = 'memory-trail.jsonl';
 const HISTORY_CAPACITY = 360;
@@ -84,6 +85,7 @@ const ALLOCATION_SUMMARY_SOURCE_COUNT = 8;
 export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readonly addStatusBarItem: () => HTMLElement;
   private readonly app: App;
+  private readonly commandActivityTracker: CommandActivityTracker;
   private readonly defaultDiagnosticsFolder: string;
   private readonly fs: NodeFs;
   private readonly getResidentSetSizeInBytes: () => number;
@@ -93,7 +95,6 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private isTrailFailureLogged = false;
   private isWritingAllocationProfile = false;
   private lastAutomaticProfileAt: null | number = null;
-  private lastCommand: null | RunningCommand = null;
   private lastLevel = MemoryLevel.Normal;
   private readonly now: () => number;
   private readonly onStatusBarClick: () => void;
@@ -102,6 +103,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readonly pluginSettingsComponent: PluginSettingsComponent;
   private readonly sessionState: MemoryMonitorSessionState;
   private readonly v8: NodeV8;
+  private vaultEventCounts: MutableVaultEventCounts = createEmptyVaultEventCounts();
 
   public constructor(params: DesktopMemoryMonitorComponentConstructorParams) {
     super();
@@ -118,6 +120,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.pluginSettingsComponent = params.pluginSettingsComponent;
     this.sessionState = params.sessionState;
     this.v8 = params.v8;
+    this.commandActivityTracker = new CommandActivityTracker(this.now);
   }
 
   public collectGarbage(): void {
@@ -154,11 +157,9 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.registerMethodPatch({
       $object: this.app.commands,
       methodName: 'executeCommand',
-      patchHandler: ({ fallback, originalArguments: [command] }) => {
-        this.recordCommand(command);
-        return fallback();
-      }
+      patchHandler: ({ originalArguments: [command, ...rest], originalMethodBound }) => originalMethodBound(this.commandActivityTracker.wrapCommand(command), ...rest)
     });
+    this.registerVaultEventCounters();
 
     const statusBarItem = this.addStatusBarItem();
     statusBarItem.addClass(STATUS_BAR_CLASS);
@@ -289,15 +290,6 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     }
   }
 
-  private getActivity(): string {
-    if (!this.lastCommand) {
-      return '';
-    }
-
-    const seconds = Math.round((this.now() - this.lastCommand.startedAt) / MILLISECONDS_IN_SECOND);
-    return `command ${this.lastCommand.id} ${String(seconds)}s ago`;
-  }
-
   private getDiagnosticsFolder(): string {
     return this.pluginSettingsComponent.settings.memoryDiagnosticsFolder.trim() || this.defaultDiagnosticsFolder;
   }
@@ -365,18 +357,34 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readSample(): MemorySample {
     const heapStatistics = this.v8.getHeapStatistics();
     return {
-      activity: this.getActivity(),
+      activity: this.commandActivityTracker.getActivity(),
       externalBytes: heapStatistics.external_memory,
       heapLimitBytes: heapStatistics.heap_size_limit,
       residentSetSizeBytes: this.getResidentSetSizeInBytes(),
       timestamp: this.now(),
       totalHeapBytes: heapStatistics.total_heap_size,
-      usedHeapBytes: heapStatistics.used_heap_size
+      usedHeapBytes: heapStatistics.used_heap_size,
+      vaultEvents: this.takeVaultEventCounts()
     };
   }
 
-  private recordCommand(command: Command): void {
-    this.lastCommand = { id: command.id, startedAt: this.now() };
+  private registerVaultEventCounters(): void {
+    const { metadataCache, vault } = this.app;
+    this.registerEvent(vault.on('create', () => {
+      this.vaultEventCounts.create++;
+    }));
+    this.registerEvent(vault.on('modify', () => {
+      this.vaultEventCounts.modify++;
+    }));
+    this.registerEvent(vault.on('delete', () => {
+      this.vaultEventCounts.delete++;
+    }));
+    this.registerEvent(vault.on('rename', () => {
+      this.vaultEventCounts.rename++;
+    }));
+    this.registerEvent(metadataCache.on('changed', () => {
+      this.vaultEventCounts.metadataChanged++;
+    }));
   }
 
   private sample(statusBarItem: HTMLElement, $event?: string): MemorySample {
@@ -432,6 +440,13 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
         console.error('Could not stop the allocation sampler', { error });
       });
     });
+  }
+
+  // Every trail line carries the counts since the line before it, so taking them starts the next interval.
+  private takeVaultEventCounts(): VaultEventCounts {
+    const counts = this.vaultEventCounts;
+    this.vaultEventCounts = createEmptyVaultEventCounts();
+    return counts;
   }
 }
 

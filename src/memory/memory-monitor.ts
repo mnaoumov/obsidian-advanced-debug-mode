@@ -20,7 +20,7 @@ export enum MemoryLevel {
 }
 
 export interface MemorySample {
-  // What was running when the sample was taken: the last command and how long ago it started.
+  // The last command palette command: whether it still runs, or how long ago it ended and how long it ran.
   readonly activity: string;
   readonly externalBytes: number;
   readonly heapLimitBytes: number;
@@ -28,6 +28,17 @@ export interface MemorySample {
   readonly timestamp: number;
   readonly totalHeapBytes: number;
   readonly usedHeapBytes: number;
+  // What the vault went through since the previous sample, whoever drove it: a command, a sync or `obsidian eval`.
+  readonly vaultEvents: VaultEventCounts;
+}
+
+// Counts of vault and metadata cache events over one sample interval.
+export interface VaultEventCounts {
+  readonly create: number;
+  readonly delete: number;
+  readonly metadataChanged: number;
+  readonly modify: number;
+  readonly rename: number;
 }
 
 interface MemoryThresholds {
@@ -52,6 +63,10 @@ export class MemoryHistory {
   public getSamples(): readonly MemorySample[] {
     return [...this.samples];
   }
+}
+
+export function createEmptyVaultEventCounts(): VaultEventCounts {
+  return { create: 0, delete: 0, metadataChanged: 0, modify: 0, rename: 0 };
 }
 
 export function formatBytes(bytes: number): string {
@@ -80,10 +95,23 @@ export function formatTrailLine(sample: MemorySample, $event?: string): string {
       residentSetSizeBytes: sample.residentSetSizeBytes,
       totalHeapBytes: sample.totalHeapBytes,
       usedHeapBytes: sample.usedHeapBytes,
-      usedPercent: Number(getHeapUsageInPercent(sample).toFixed(1))
+      usedPercent: Number(getHeapUsageInPercent(sample).toFixed(1)),
+      vaultEvents: sample.vaultEvents
       /* eslint-enable perfectionist/sort-objects -- The time and the event lead, so the file reads as a log. */
     })
   }\n`;
+}
+
+// The events that happened in one interval, such as `delete 250, rename 40`, or `''` when none did.
+export function formatVaultEventCounts(counts: VaultEventCounts): string {
+  const parts: [string, number][] = [
+    ['create', counts.create],
+    ['modify', counts.modify],
+    ['delete', counts.delete],
+    ['rename', counts.rename],
+    ['metadata changed', counts.metadataChanged]
+  ];
+  return parts.filter(([, count]) => count > 0).map(([name, count]) => `${name} ${String(count)}`).join(', ');
 }
 
 export function getAllocationProfileFileName(timestamp: number, reason: string): string {

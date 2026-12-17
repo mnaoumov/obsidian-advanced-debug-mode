@@ -29,7 +29,7 @@ interface OpenModalParams {
 const PLUGIN = { kind: 'plugin', pluginId: 'blocky' } as const;
 
 const RECORD: FreezeProfileRecord = {
-  activity: 'command app:reload 3s ago',
+  activity: 'command app:reload ended 3s ago (ran 0s)',
   analysis: {
     blockedTimeInMilliseconds: 2000,
     durationInMilliseconds: 10_000,

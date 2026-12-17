@@ -5,6 +5,7 @@ import type {
 } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import { neverEnds } from '@mnaoumov/typescript-lib/async';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import {
@@ -108,7 +109,13 @@ function createHarness(options: HarnessOptions = {}): Harness {
     supportedEntryTypes: options.supportedEntryTypes ?? ['long-animation-frame', 'longtask']
   };
 
-  const commands: MockCommands = { executeCommand: vi.fn<(command: Command) => boolean>(() => true) };
+  // Like Obsidian's own: runs the callback and drops what it returns.
+  const commands: MockCommands = {
+    executeCommand: vi.fn<(command: Command) => boolean>((command) => {
+      command.callback?.();
+      return true;
+    })
+  };
   const statusBarItem = createDiv();
   document.body.append(statusBarItem);
   const component = new FreezeMonitorComponent({
@@ -164,7 +171,7 @@ describe('FreezeMonitorComponent', () => {
     expect(statusBarItem.textContent).toBe('Freezes: 0');
     expect(statusBarItem.hasClass('advanced-debug-mode-freeze-status')).toBe(true);
 
-    commands.executeCommand(castTo<Command>({ id: 'app:reload' }));
+    commands.executeCommand(castTo<Command>({ callback: vi.fn(), id: 'app:reload' }));
     expect(harness.executeCommandMock).toHaveBeenCalledOnce();
 
     emit([
@@ -174,7 +181,7 @@ describe('FreezeMonitorComponent', () => {
 
     expect(component.getHistory()).toHaveLength(1);
     expect(component.getHistory()[0]).toMatchObject({
-      activity: 'command app:reload 0s ago',
+      activity: 'command app:reload ended 0s ago (ran 0s)',
       durationInMilliseconds: 300,
       timestamp: START_TIME - PERFORMANCE_NOW + 2000
     });
@@ -270,8 +277,8 @@ describe('FreezeMonitorComponent', () => {
     const { commands, component } = createHarness();
     component.load();
     expect(component.getActivity()).toBe('');
-    commands.executeCommand(castTo<Command>({ id: 'app:reload' }));
-    expect(component.getActivity()).toBe('command app:reload 0s ago');
+    commands.executeCommand(castTo<Command>({ callback: neverEnds, id: 'app:reload' }));
+    expect(component.getActivity()).toBe('command app:reload running 0s');
     component.unload();
   });
 

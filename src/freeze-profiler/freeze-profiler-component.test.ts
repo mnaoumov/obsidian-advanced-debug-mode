@@ -112,7 +112,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
       appendTrailLine: (line: string): void => {
         appendedLines.push(line);
       },
-      getActivity: (): string => 'command app:reload 5s ago'
+      getActivity: (): string => 'command app:reload ended 5s ago (ran 0s)'
     },
     now: (): number => Date.now(),
     performanceNow: (): number => 0,
@@ -154,7 +154,7 @@ describe('FreezeProfilerComponent', () => {
     await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(appendedLines).toHaveLength(1);
     expect(JSON.parse(appendedLines[0] ?? '')).toMatchObject({
-      activity: 'command app:reload 5s ago',
+      activity: 'command app:reload ended 5s ago (ran 0s)',
       blockedTimeInMilliseconds: 500,
       entryType: 'cpu-profile',
       profileFilePath: '/tmp/freeze-profile-2026-12-14T16-00-00.000Z.cpuprofile',

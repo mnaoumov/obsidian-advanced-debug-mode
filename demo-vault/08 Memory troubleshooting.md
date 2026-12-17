@@ -7,7 +7,7 @@ When Obsidian's window suddenly goes blank, white or grey, while DevTools says i
 ## What it does
 
 - **A status bar readout** of the used heap against its limit, such as `Heap 1.20 GB / 4.00 GB (30%)`. It turns yellow at the warning threshold and red at the critical one. Click it for the history.
-- **A trail that survives a crash.** Every sample is appended to `memory-trail.jsonl`, one JSON object per line, together with the last command that ran and how long ago it started. The line is written synchronously, so the minutes before a crash are on disk when the window goes blank. Past its size limit the file is renamed to `memory-trail.jsonl.1` and started again.
+- **A trail that survives a crash.** Every sample is appended to `memory-trail.jsonl`, one JSON object per line, together with the last command and what the vault went through since the previous sample (see **Reading the trail** below). The line is written synchronously, so the minutes before a crash are on disk when the window goes blank. Past its size limit the file is renamed to `memory-trail.jsonl.1` and started again.
 - **A warning** at the warning threshold (70% by default): a notice, and a console message with the heap spaces by size, the heap growth per minute and the last command.
 - **A heap snapshot at the critical threshold** (90% by default), when you turn that on: written once per session, only when the disk has room for twice the used heap plus 512 MB, and only when the heap has headroom for the used heap again. Writing a snapshot takes about that much heap, so without that headroom the snapshot is what crashes the renderer: the trail then says the snapshot was skipped, and why.
 - **An allocation sampler**, when you turn on **Sample allocations**. It keeps Chromium's sampling heap profiler running, garbage included, and writes what it recorded as an `allocations-<time>-<reason>.heapprofile`: at the warning and critical thresholds (at most every 5 minutes), in place of a snapshot that would not fit, and on the `Write allocation profile now` command. The trail line names the plugins that allocated the most, with their share. That is what a heap that swings up and down by a gigabyte needs, since a snapshot only shows what is still held.
@@ -40,6 +40,15 @@ The trail and the snapshots go to the **Diagnostics folder** setting. Left empty
    ---
    await require('/demoSetup.ts').changeSettings(app, { memorySampleIntervalInSeconds: 10, shouldMonitorMemory: false });
    ```
+
+## Reading the trail
+
+Each line of `memory-trail.jsonl` is one sample. Besides the heap figures, two fields say what was going on:
+
+- `activity` is the last command run from the command palette or a hotkey, and whether it still runs: `command <id> running 42s` while its work is under way, and `command <id> ended 300s ago (ran 80s)` once it is done. An async command counts as running until the promise it returned settles. Work a command starts and does not wait for, such as a timer it sets, is not part of its run. A command that ended long ago is only the last one: it does not explain what the heap does now.
+- `vaultEvents` counts the vault's `create`, `modify`, `delete` and `rename` events and the metadata cache's `changed` events (`metadataChanged`) since the previous line, whoever caused them: a command, a sync plugin, or a script driving Obsidian from outside. A mass trash shows as `"delete": 2500`, a mass rename as a large `rename` with as many `metadataChanged` as the links it updated. At startup, `create` counts every file the vault loads.
+
+The history window (click the status bar readout) shows the same two fields, the vault events as `delete 250, rename 40`, with the events that did not happen left out.
 
 ## Reading a heap snapshot
 

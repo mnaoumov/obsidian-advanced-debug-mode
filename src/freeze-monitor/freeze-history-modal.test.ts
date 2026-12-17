@@ -27,7 +27,7 @@ function createRecord(startTime: number, duration: number): FreezeRecord {
     duration,
     scripts: [{ duration: 100, invoker: 'TimerHandler:setTimeout', sourceURL: 'plugin:known' }],
     startTime
-  }, { activity: 'command app:reload 3s ago', timeOrigin: 0 });
+  }, { activity: 'command app:reload ended 3s ago (ran 0s)', timeOrigin: 0 });
 }
 
 function openModal(params: OpenModalParams): FreezeHistoryModal {
@@ -71,8 +71,8 @@ describe('FreezeHistoryModal', () => {
     expect(modal.contentEl.textContent).toContain('not plugin code, which shows as Not attributed');
     const rows = [...modal.contentEl.querySelectorAll(':scope tbody tr')].map((row) => [...row.querySelectorAll('td')].slice(1).map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ['1.5 s', '1.4 s', 'Not attributed 1.4 s; Known (known) 100 ms (TimerHandler:setTimeout)', 'command app:reload 3s ago'],
-      ['300 ms', '200 ms', 'Not attributed 200 ms; Known (known) 100 ms (TimerHandler:setTimeout)', 'command app:reload 3s ago']
+      ['1.5 s', '1.4 s', 'Not attributed 1.4 s; Known (known) 100 ms (TimerHandler:setTimeout)', 'command app:reload ended 3s ago (ran 0s)'],
+      ['300 ms', '200 ms', 'Not attributed 200 ms; Known (known) 100 ms (TimerHandler:setTimeout)', 'command app:reload ended 3s ago (ran 0s)']
     ]);
   });
 });
