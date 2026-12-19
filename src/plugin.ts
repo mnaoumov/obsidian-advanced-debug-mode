@@ -186,6 +186,7 @@ export class Plugin extends PluginBase {
       new MemoryMonitorComponent({
         addStatusBarItem: this.addStatusBarItem.bind(this),
         app: this.app,
+        pluginId: this.manifest.id,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginSettingsComponent
       })

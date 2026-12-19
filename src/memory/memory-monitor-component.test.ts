@@ -72,6 +72,7 @@ function createComponent(vaultName = 'My: Vault'): CreateComponentResult {
   const component = new MemoryMonitorComponent({
     addStatusBarItem: (): HTMLElement => createDiv(),
     app,
+    pluginId: 'advanced-debug-mode',
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
     pluginSettingsComponent
   });

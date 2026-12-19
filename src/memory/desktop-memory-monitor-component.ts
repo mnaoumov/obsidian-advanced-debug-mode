@@ -8,6 +8,7 @@ import {
 } from '@mnaoumov/typescript-lib/async';
 
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
+import type { AllocationCulprit } from './allocation-profile.ts';
 import type { HeapProfilerClient } from './heap-profiler-client.ts';
 import type {
   MemorySample,
@@ -16,7 +17,9 @@ import type {
 
 import { CommandActivityTracker } from '../diagnostics/command-activity.ts';
 import {
+  formatAllocationCulpritNoticeText,
   formatAllocationSummary,
+  getAllocationCulprit,
   summarizeAllocationsBySource
 } from './allocation-profile.ts';
 import {
@@ -54,6 +57,8 @@ interface DesktopMemoryMonitorComponentConstructorParams {
   readonly now: () => number;
   readonly onStatusBarClick: () => void;
   readonly path: NodePath;
+  // This plugin's id: its own allocations are never offered for disabling.
+  readonly pluginId: string;
   readonly pluginNoticeComponent: PluginNoticeComponent;
   readonly pluginSettingsComponent: PluginSettingsComponent;
   readonly sessionState: MemoryMonitorSessionState;
@@ -99,8 +104,11 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readonly now: () => number;
   private readonly onStatusBarClick: () => void;
   private readonly path: NodePath;
+  private readonly pluginId: string;
   private readonly pluginNoticeComponent: PluginNoticeComponent;
   private readonly pluginSettingsComponent: PluginSettingsComponent;
+  // When the sampler's current window started, set with `isSamplingAllocations`: a profile covers the allocations since then.
+  private samplingStartedAt = 0;
   private readonly sessionState: MemoryMonitorSessionState;
   private readonly v8: NodeV8;
   private vaultEventCounts: MutableVaultEventCounts = createEmptyVaultEventCounts();
@@ -116,6 +124,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.now = params.now;
     this.onStatusBarClick = params.onStatusBarClick;
     this.path = params.path;
+    this.pluginId = params.pluginId;
     this.pluginNoticeComponent = params.pluginNoticeComponent;
     this.pluginSettingsComponent = params.pluginSettingsComponent;
     this.sessionState = params.sessionState;
@@ -241,7 +250,9 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
 
     this.isWritingAllocationProfile = true;
     try {
+      const windowStartedAt = this.samplingStartedAt;
       const profile = await this.heapProfilerClient.stopSampling();
+      const windowInMilliseconds = this.now() - windowStartedAt;
       this.isSamplingAllocations = false;
       this.startAllocationSampling();
 
@@ -255,6 +266,11 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       console.warn(`Allocations by source, written to ${filePath}`, totals.map((total) => ({ allocated: formatBytes(total.bytes), source: total.source })));
       if (reason === 'manual') {
         this.pluginNoticeComponent.showNotice(`Allocation profile written to ${filePath}. Allocated by: ${summary}.`);
+      }
+
+      const culprit = getAllocationCulprit(totals, this.pluginId);
+      if (culprit) {
+        this.showAllocationCulpritNotice(culprit, windowInMilliseconds);
       }
 
       return filePath;
@@ -290,8 +306,18 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     }
   }
 
+  // Saved, like the Disable button on Obsidian's own slow-plugin message, so the plugin stays off after the restart a crash forces.
+  private async disablePlugin(pluginId: string, name: string): Promise<void> {
+    await this.app.plugins.disablePluginAndSave(pluginId);
+    this.pluginNoticeComponent.showNotice(`Disabled ${name}. Turn it back on in Settings -> Community plugins.`);
+  }
+
   private getDiagnosticsFolder(): string {
     return this.pluginSettingsComponent.settings.memoryDiagnosticsFolder.trim() || this.defaultDiagnosticsFolder;
+  }
+
+  private getSamplerHint(): string {
+    return this.pluginSettingsComponent.settings.shouldSampleAllocations ? '' : ' Turn on "Sample allocations" to name the plugin behind it.';
   }
 
   private invokeSnapshot(): void {
@@ -335,7 +361,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     const settings = this.pluginSettingsComponent.settings;
     const shouldWriteSnapshot = settings.shouldWriteHeapSnapshotOnCritical && !this.sessionState.hasWrittenCriticalSnapshot;
     this.pluginNoticeComponent.showNotice(
-      `Heap at ${getHeapUsageInPercent(sample).toFixed(0)}% of its limit (${formatBytes(sample.usedHeapBytes)}): Obsidian may crash.${shouldWriteSnapshot ? ' Writing a heap snapshot.' : ''} Details in the console.`
+      `Heap at ${getHeapUsageInPercent(sample).toFixed(0)}% of its limit (${formatBytes(sample.usedHeapBytes)}): Obsidian may crash.${shouldWriteSnapshot ? ' Writing a heap snapshot.' : ''} Details in the console.${this.getSamplerHint()}`
     );
     if (!shouldWriteSnapshot) {
       this.maybeWriteAutomaticAllocationProfile('critical');
@@ -350,7 +376,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.logSuspects(sample, MemoryLevel.Warning);
     this.maybeWriteAutomaticAllocationProfile('warning');
     this.pluginNoticeComponent.showNotice(
-      `Heap at ${getHeapUsageInPercent(sample).toFixed(0)}% of its limit (${formatBytes(sample.usedHeapBytes)}). Details in the console.`
+      `Heap at ${getHeapUsageInPercent(sample).toFixed(0)}% of its limit (${formatBytes(sample.usedHeapBytes)}). Details in the console.${this.getSamplerHint()}`
     );
   }
 
@@ -410,6 +436,27 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     return sample;
   }
 
+  private showAllocationCulpritNotice(culprit: AllocationCulprit, windowInMilliseconds: number): void {
+    const getPluginName = (pluginId: string): null | string => this.app.plugins.manifests[pluginId]?.name ?? null;
+    const name = getPluginName(culprit.pluginId) ?? culprit.pluginId;
+    this.pluginNoticeComponent.showNotice(
+      createFragment((f) => {
+        f.appendText(formatAllocationCulpritNoticeText({ culprit, formatBytes, getPluginName, windowInMilliseconds }));
+        f.createEl('br');
+        f.createEl('button', { text: `Disable ${name}` }, (button) => {
+          button.addEventListener('click', () => {
+            button.disabled = true;
+            invokeAsyncSafely(() => this.disablePlugin(culprit.pluginId, name));
+          });
+        });
+      }),
+      {
+        // Kept until closed: the user may be away while the heap grows. Nothing is disabled unless the button is pressed.
+        shouldHideOnClick: false
+      }
+    );
+  }
+
   private startAllocationSampling(): void {
     const client = this.heapProfilerClient;
     if (!client) {
@@ -426,6 +473,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       }
 
       this.isSamplingAllocations = true;
+      this.samplingStartedAt = this.now();
     }).catch((error: unknown) => {
       console.error('Could not start the allocation sampler', { error });
     });
