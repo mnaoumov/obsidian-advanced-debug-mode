@@ -225,6 +225,8 @@ describe('Plugin', () => {
     expect(plugin).toBeInstanceOf(Plugin);
     expect(PluginSettingsComponent).toHaveBeenCalledOnce();
     expect(PluginSettingsTabComponent).toHaveBeenCalledOnce();
+    // The changelog notice's What's new button links the repository directly, with no community-list lookup.
+    expect(vi.mocked(PluginSettingsTabComponent).mock.calls[0]?.[0].gitHubRepo).toBe('mnaoumov/obsidian-advanced-debug-mode');
     expect(PluginSettingsTab).toHaveBeenCalledOnce();
     expect(DevToolsComponent).toHaveBeenCalledOnce();
     // The startup CPU profile is started before the plugins after this one load, and fills in their shared load times.
