@@ -43,6 +43,7 @@ interface Harness {
   readonly appendedLines: string[];
   readonly commands: MockCommands;
   readonly component: DesktopMemoryMonitorComponent;
+  readonly disablePluginAndSave: Mock<(id: string) => Promise<void>>;
   readonly executeCommand: Mock<(command: Command) => boolean>;
   readonly fs: MockFs;
   readonly heap: MutableHeap;
@@ -148,6 +149,8 @@ function createHarness(options: HarnessOptions = {}): Harness {
   };
   const vault = new Events();
   const metadataCache = new Events();
+  const disablePluginAndSave = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
+  const plugins = { disablePluginAndSave, manifests: { 'busy-plugin': { name: 'Busy Plugin' } } };
   const statusBarItem = createDiv();
   document.body.append(statusBarItem);
   const onStatusBarClick = vi.fn<() => void>();
@@ -156,7 +159,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
 
   const component = new DesktopMemoryMonitorComponent({
     addStatusBarItem: (): HTMLElement => statusBarItem,
-    app: castTo<App>({ commands, metadataCache, vault }),
+    app: castTo<App>({ commands, metadataCache, plugins, vault }),
     defaultDiagnosticsFolder: DEFAULT_FOLDER,
     fs: castTo<DesktopMemoryMonitorComponentParams['fs']>(fs),
     getResidentSetSizeInBytes: (): number => 2 * GIGABYTE,
@@ -164,6 +167,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     now: (): number => now.value,
     onStatusBarClick,
     path: { join },
+    pluginId: 'advanced-debug-mode',
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice }),
     pluginSettingsComponent,
     sessionState,
@@ -174,6 +178,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     appendedLines,
     commands,
     component,
+    disablePluginAndSave,
     executeCommand: commands.executeCommand,
     fs,
     heap,
@@ -366,7 +371,7 @@ describe('DesktopMemoryMonitorComponent', () => {
     sampleNow();
 
     expect(showNotice).toHaveBeenCalledOnce();
-    expect(showNotice).toHaveBeenCalledWith('Heap at 75% of its limit (3.00 GB). Details in the console.');
+    expect(showNotice).toHaveBeenCalledWith('Heap at 75% of its limit (3.00 GB). Details in the console. Turn on "Sample allocations" to name the plugin behind it.');
     expect(console.warn).toHaveBeenCalledOnce();
     expect(console.warn).toHaveBeenCalledWith(
       'Memory Warning: heap Heap 3.00 GB / 4.00 GB (75%)',
@@ -422,7 +427,7 @@ describe('DesktopMemoryMonitorComponent', () => {
     heap.usedBytes = 3.8 * GIGABYTE;
     sampleNow();
 
-    expect(showNotice).toHaveBeenCalledWith('Heap at 95% of its limit (3.80 GB): Obsidian may crash. Details in the console.');
+    expect(showNotice).toHaveBeenCalledWith('Heap at 95% of its limit (3.80 GB): Obsidian may crash. Details in the console. Turn on "Sample allocations" to name the plugin behind it.');
     expect(v8.writeHeapSnapshot).not.toHaveBeenCalled();
     component.unload();
   });
@@ -636,6 +641,92 @@ describe('DesktopMemoryMonitorComponent', () => {
       expect(showNotice).toHaveBeenCalledWith(`Allocation profile written to ${String(filePath)}. Allocated by: plugin:busy-plugin 3 MB (75%), Obsidian 1 MB (25%).`);
       expect(startSampling).toHaveBeenCalledTimes(2);
       expect(component.isAllocationSamplingActive()).toBe(true);
+      component.unload();
+    });
+
+    it('should name the plugin that allocated most, and disable it only when its button is pressed', async () => {
+      const { client } = createHeapProfilerClient();
+      const { component, disablePluginAndSave, now, showNotice } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+      now.value += 14 * 60_000;
+
+      await component.writeAllocationProfile('manual');
+
+      const call = showNotice.mock.calls.find(([message]) => message instanceof DocumentFragment);
+      expect(call).toBeDefined();
+      const [fragment, options] = castTo<[DocumentFragment, unknown]>(call);
+      expect(options).toEqual({ shouldHideOnClick: false });
+      const container = createDiv();
+      container.append(fragment);
+      expect(container.textContent).toContain('Busy Plugin allocated 75% (3 MB) of the memory sampled over the last 14 min.');
+      expect(disablePluginAndSave).not.toHaveBeenCalled();
+
+      const button = container.querySelector('button');
+      expect(button?.textContent).toBe('Disable Busy Plugin');
+      button?.click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(button?.disabled).toBe(true);
+      expect(disablePluginAndSave).toHaveBeenCalledWith('busy-plugin');
+      expect(showNotice).toHaveBeenLastCalledWith('Disabled Busy Plugin. Turn it back on in Settings -> Community plugins.');
+      component.unload();
+    });
+
+    it('should name a plugin with no manifest by its id', async () => {
+      const { client, stopSampling } = createHeapProfilerClient();
+      stopSampling.mockResolvedValue({
+        head: {
+          callFrame: { functionName: '(root)', url: '' },
+          children: [{ callFrame: { functionName: 'churn', url: 'plugin:gone-plugin' }, children: [], selfSize: BYTES_IN_MEGABYTE }],
+          selfSize: 0
+        }
+      });
+      const { component, showNotice } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      await component.writeAllocationProfile('warning');
+
+      const [fragment] = castTo<[DocumentFragment]>(showNotice.mock.calls[0]);
+      const container = createDiv();
+      container.append(fragment);
+      expect(container.querySelector('button')?.textContent).toBe('Disable gone-plugin');
+      component.unload();
+    });
+
+    it('should not name a plugin that allocated less than half', async () => {
+      const { client, stopSampling } = createHeapProfilerClient();
+      stopSampling.mockResolvedValue({
+        head: {
+          callFrame: { functionName: '(root)', url: '' },
+          children: [
+            { callFrame: { functionName: 'churn', url: 'plugin:busy-plugin' }, children: [], selfSize: BYTES_IN_MEGABYTE },
+            { callFrame: { functionName: 'render', url: 'app://obsidian.md/app.js' }, children: [], selfSize: 3 * BYTES_IN_MEGABYTE }
+          ],
+          selfSize: 0
+        }
+      });
+      const { component, showNotice } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      await component.writeAllocationProfile('warning');
+
+      expect(showNotice).not.toHaveBeenCalled();
+      component.unload();
+    });
+
+    it('should not offer the sampler hint while sampling', async () => {
+      const { client } = createHeapProfilerClient();
+      const { component, heap, showNotice } = createHarness({ heapProfilerClient: client, settings: { shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      heap.usedBytes = 3 * GIGABYTE;
+      sampleNow();
+
+      expect(showNotice).toHaveBeenCalledWith('Heap at 75% of its limit (3.00 GB). Details in the console.');
       component.unload();
     });
 

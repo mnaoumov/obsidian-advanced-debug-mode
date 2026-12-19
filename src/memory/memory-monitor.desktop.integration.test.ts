@@ -264,6 +264,36 @@ module.exports = class extends Plugin { onload() {
       expect(allocationEvent).toContain(`plugin:${PROBE_ID}`);
       expect(profileName).toMatch(/^allocations-.*-manual\.heapprofile$/);
       expect(readFileSync(join(folder, profileName), 'utf-8').slice(0, 9)).toBe('{"head":{');
+
+      // The probe allocated most of the window, so a notice names it with a Disable button; nothing is disabled until it is pressed.
+      const culpritNotice = await pollInObsidian({
+        poll: () => {
+          const notice = [...document.querySelectorAll<HTMLElement>('.notice')].find((el) => el.textContent.includes('Allocation probe allocated'));
+          return notice ? { buttonText: notice.querySelector('button')?.textContent ?? '', text: notice.textContent } : null;
+        },
+        timeoutInMilliseconds: SAMPLES_TIMEOUT_IN_MILLISECONDS,
+        until: (result) => result !== null
+      });
+      expect(culpritNotice?.text).toMatch(/Allocation probe allocated \d+% \(.+\) of the memory sampled over the last \d+ min\./);
+      expect(culpritNotice?.buttonText).toBe('Disable Allocation probe');
+
+      const enabledBeforeAndAfter = await evalInObsidian({
+        async callback({ app, probeId }): Promise<boolean[]> {
+          const wasLoaded = app.plugins.getPlugin(probeId) !== null;
+          const notice = [...document.querySelectorAll<HTMLElement>('.notice')].find((el) => el.textContent.includes('Allocation probe allocated'));
+          notice?.querySelector('button')?.click();
+          for (let attempt = 0; attempt < 50 && app.plugins.getPlugin(probeId) !== null; attempt++) {
+            await sleep(100);
+          }
+          const isLoaded = app.plugins.getPlugin(probeId) !== null;
+          for (const el of document.querySelectorAll<HTMLElement>('.notice')) {
+            el.remove();
+          }
+          return [wasLoaded, isLoaded];
+        },
+        input: { probeId: PROBE_ID }
+      });
+      expect(enabledBeforeAndAfter).toEqual([true, false]);
     } finally {
       await evalInObsidian({
         async callback({ app, probeId }): Promise<void> {

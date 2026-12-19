@@ -20,6 +20,7 @@ import { MemoryHistoryModal } from './memory-history-modal.ts';
 interface MemoryMonitorComponentConstructorParams {
   readonly addStatusBarItem: () => HTMLElement;
   readonly app: App;
+  readonly pluginId: string;
   readonly pluginNoticeComponent: PluginNoticeComponent;
   readonly pluginSettingsComponent: PluginSettingsComponent;
 }
@@ -28,6 +29,7 @@ export class MemoryMonitorComponent extends ComponentEx {
   private readonly addStatusBarItem: () => HTMLElement;
   private readonly app: App;
   private desktopComponent: DesktopMemoryMonitorComponent | null = null;
+  private readonly pluginId: string;
   private readonly pluginNoticeComponent: PluginNoticeComponent;
   private readonly pluginSettingsComponent: PluginSettingsComponent;
   // Kept on the facade, which is the same instance across the reloads a settings change triggers.
@@ -37,6 +39,7 @@ export class MemoryMonitorComponent extends ComponentEx {
     super();
     this.addStatusBarItem = params.addStatusBarItem;
     this.app = params.app;
+    this.pluginId = params.pluginId;
     this.pluginNoticeComponent = params.pluginNoticeComponent;
     this.pluginSettingsComponent = params.pluginSettingsComponent;
   }
@@ -75,6 +78,7 @@ export class MemoryMonitorComponent extends ComponentEx {
           this.openHistory();
         },
         path,
+        pluginId: this.pluginId,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginSettingsComponent: this.pluginSettingsComponent,
         sessionState: this.sessionState,

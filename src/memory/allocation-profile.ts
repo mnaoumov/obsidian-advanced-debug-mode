@@ -2,6 +2,15 @@
 // allocated how much. Nothing here touches Node.js, Electron or the DOM.
 
 /**
+ * The plugin that allocated most of what a profile sampled.
+ */
+export interface AllocationCulprit {
+  readonly bytes: number;
+  readonly pluginId: string;
+  readonly share: number;
+}
+
+/**
  * The bytes a source allocated while the sampler ran.
  */
 export interface AllocationSourceTotal {
@@ -33,6 +42,13 @@ export interface SamplingHeapProfileNode {
   readonly selfSize: number;
 }
 
+interface FormatAllocationCulpritNoticeTextParams {
+  readonly culprit: AllocationCulprit;
+  readonly formatBytes: (bytes: number) => string;
+  readonly getPluginName: (pluginId: string) => null | string;
+  readonly windowInMilliseconds: number;
+}
+
 interface PendingNode {
   readonly fallbackSource: null | string;
   readonly node: SamplingHeapProfileNode;
@@ -47,17 +63,50 @@ const PLUGIN_SCRIPT_ROOT_URL_REGEXP = /^app:\/\/obsidian\.md\/_plugin\/[^?]*\?(?
 const OBSIDIAN_URL_PREFIX = 'app://';
 const NO_SCRIPT_SOURCE = '(no script)';
 const OBSIDIAN_SOURCE = 'Obsidian';
+const PLUGIN_SOURCE_PREFIX = 'plugin:';
+// Below a majority the evidence is too weak to put a Disable button in front of the user.
+const CULPRIT_MIN_SHARE = 0.5;
+const PERCENT = 100;
+const MILLISECONDS_IN_MINUTE = 60_000;
+
+/**
+ * The notice text naming the plugin behind the allocations.
+ */
+export function formatAllocationCulpritNoticeText(params: FormatAllocationCulpritNoticeTextParams): string {
+  const { culprit } = params;
+  const name = params.getPluginName(culprit.pluginId) ?? culprit.pluginId;
+  const minutes = Math.max(1, Math.round(params.windowInMilliseconds / MILLISECONDS_IN_MINUTE));
+  return `${name} allocated ${(culprit.share * PERCENT).toFixed(0)}% (${params.formatBytes(culprit.bytes)}) of the memory sampled over the last ${String(minutes)} min.`;
+}
 
 /**
  * One line for the trail: the top sources and their share, largest first.
  */
 export function formatAllocationSummary(totals: readonly AllocationSourceTotal[], formatBytes: (bytes: number) => string, limit: number): string {
-  const PERCENT = 100;
   const all = totals.reduce((sum, total) => sum + total.bytes, 0);
   return all === 0 ? 'nothing sampled' : totals
     .slice(0, limit)
     .map((total) => `${total.source} ${formatBytes(total.bytes)} (${(total.bytes / all * PERCENT).toFixed(0)}%)`)
     .join(', ');
+}
+
+/**
+ * The plugin to name: the top source, when it is another plugin's and holds at least half of the sampled bytes.
+ *
+ * @param totals - The totals, largest first, as `summarizeAllocationsBySource` returns them.
+ * @param ownPluginId - This plugin's id: its own allocations are never offered for disabling.
+ * @returns The culprit, or `null`.
+ */
+export function getAllocationCulprit(totals: readonly AllocationSourceTotal[], ownPluginId: string): AllocationCulprit | null {
+  const all = totals.reduce((sum, total) => sum + total.bytes, 0);
+  const top = totals[0];
+  if (all === 0 || !top?.source.startsWith(PLUGIN_SOURCE_PREFIX)) {
+    return null;
+  }
+
+  const pluginId = top.source.slice(PLUGIN_SOURCE_PREFIX.length);
+  const share = top.bytes / all;
+  return pluginId === ownPluginId || share < CULPRIT_MIN_SHARE ? null : { bytes: top.bytes, pluginId, share };
 }
 
 /**
@@ -92,7 +141,7 @@ export function summarizeAllocationsBySource(profile: SamplingHeapProfile): Allo
     const { node } = item;
     const url = node.callFrame.url;
     const pluginId = getPluginIdFromScriptUrl(url);
-    const pluginSource = pluginId === null ? item.pluginSource : `plugin:${pluginId}`;
+    const pluginSource = pluginId === null ? item.pluginSource : `${PLUGIN_SOURCE_PREFIX}${pluginId}`;
     const fallbackSource = url ? getNonPluginSource(url) : item.fallbackSource;
 
     if (node.selfSize > 0) {
