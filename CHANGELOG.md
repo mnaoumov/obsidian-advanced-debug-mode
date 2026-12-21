@@ -1,5 +1,35 @@
 # CHANGELOG
 
+## 1.19.0
+
+This release has 10 new features, 1 fix, 1 improvement and 2 documentation changes. 4 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **stall-capture:** capture the call stack of a renderer that stays frozen
+- **memory:** name the plugin that allocated most of the heap, with a Disable button
+- **settings:** link the update notice straight to the repository changelog
+- **memory:** say whether the last command still runs, and count vault events per sample
+- startup bisect narrows a slow startup to one plugin across restarts
+- copy a performance report for bug reports
+- profile the next startup from this plugin's load to layout ready
+- name the plugin behind freezes with a rolling CPU profile
+- record a CPU profile and sum its CPU time per plugin
+- freeze monitor, timing long frames with the script Chromium names and the last command
+
+### Fixed
+
+- **stall-capture:** load `node`:os and `node`:path in a method that opens on the desktop guard
+
+### Improved
+
+- **long-stack-traces:** capture lazily with a bounded chain, and pause under a full heap
+
+### Documentation
+
+- **screenshots:** re-shoot the mobile frames with the device-capture freeze
+- note how integration tests fake a clipboard write
+
 ## 1.18.0
 
 This release has 4 new features and 4 documentation changes. 9 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
