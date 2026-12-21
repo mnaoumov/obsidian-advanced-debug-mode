@@ -36,6 +36,7 @@ import {
   getMemoryLevel,
   hasEnoughDiskSpaceForSnapshot,
   hasEnoughHeapHeadroomForSnapshot,
+  MEMORY_TRAIL_FILE_NAME,
   MemoryHistory,
   MemoryLevel
 } from './memory-monitor.ts';
@@ -76,7 +77,6 @@ type NodePath = Pick<typeof import('node:path'), 'join'>;
 
 type NodeV8 = Pick<typeof import('node:v8'), 'getHeapSpaceStatistics' | 'getHeapStatistics' | 'writeHeapSnapshot'>;
 
-const MEMORY_TRAIL_FILE_NAME = 'memory-trail.jsonl';
 const HISTORY_CAPACITY = 360;
 const MILLISECONDS_IN_SECOND = 1000;
 // Lets a notice paint before a snapshot blocks the renderer for seconds or minutes.

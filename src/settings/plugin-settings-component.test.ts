@@ -227,4 +227,19 @@ describe('PluginSettingsComponent', () => {
     expect(await component.setProperty('freezeThresholdInMilliseconds', UNDER_MINIMUM)).toBe('The threshold must be a whole number of milliseconds, 50 or greater');
     expect(await component.setProperty('freezeThresholdInMilliseconds', VALID_THRESHOLD)).toBe('');
   });
+
+  it('should accept only a whole stall threshold of 5 s or more', async () => {
+    const component = new PluginSettingsComponent({
+      dataHandler: {
+        loadData: vi.fn().mockResolvedValue(null),
+        saveData: vi.fn().mockResolvedValue(undefined)
+      },
+      pluginEventSource: createListeningPluginEventSource()
+    });
+    await component.loadWithPromises();
+    const UNDER_MINIMUM = 4;
+    const VALID_THRESHOLD = 60;
+    expect(await component.setProperty('stallThresholdInSeconds', UNDER_MINIMUM)).toBe('The threshold must be a whole number of seconds, 5 or greater');
+    expect(await component.setProperty('stallThresholdInSeconds', VALID_THRESHOLD)).toBe('');
+  });
 });

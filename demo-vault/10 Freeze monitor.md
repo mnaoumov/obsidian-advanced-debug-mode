@@ -33,6 +33,40 @@ A recording you start with `Record CPU profile` ([11 CPU profile](<./11 CPU prof
 
 On iOS and iPadOS the monitor records nothing: Safari's engine reports neither `long-animation-frame` nor `longtask`. Desktop and Android report them.
 
+## Stall capture
+
+Some freezes never end: the window stays white or frozen until Obsidian is restarted, or until the operating system offers to close it. The monitor above reports a freeze only once it is over, and the freeze profiler hands its profile over every 10 seconds from the same blocked window, so neither can say what was running during a freeze that never ends.
+
+**Capture stalls** (off by default, desktop only) can. A small watchdog runs in Obsidian's main process, which stays responsive while the window is frozen, and the window sends it a heartbeat every second. When no heartbeat has come for the **Stall threshold** (30 seconds by default), the watchdog pauses the window's JavaScript for an instant through the debugger, records the call stack that was running, and lets it go on. It does so again every threshold while the freeze lasts, so a stack that never changes shows as such: the same function looping, not a series of slow steps.
+
+Each capture is written to `stall-<time>.json` in the **Diagnostics folder**, with every frame of the stack and the plugin it belongs to, and a line goes to `memory-trail.jsonl` beside the memory samples:
+
+```json
+{"time":"2026-12-21T08:25:41.012Z","event":"stall: renderer blocked 30 s, capture 1, running plugin vault-caretaker at scanVault (plugin:vault-caretaker:120:9)","entryType":"stall","culprit":{"kind":"plugin","pluginId":"vault-caretaker"},"stallFile":"stall-2026-12-21T08-25-41.010Z.json"}
+```
+
+The plugin named is the innermost one on the stack, so a plugin that only wraps another plugin's function is not named for it. When the window comes back, a `stall ended` line says how long it was blocked. A stall that ends in a crash still leaves its captures on disk, written by the main process.
+
+While the switch is on, the debugger stays attached to the window, because the pause needs it ready before the freeze. Its breakpoints are off, so a `debugger` statement in a plugin does not stop Obsidian.
+
+To try it, turn it on, then run something that keeps the window busy for longer than the threshold; with the threshold at 5 seconds, a 7-second busy loop gives one capture:
+
+```code-button
+---
+caption: Turn the stall capture on, with a 5 s threshold
+---
+await require('/demoSetup.ts').changeSettings(app, { shouldCaptureStalls: true, stallThresholdInSeconds: 5 });
+```
+
+Manual equivalent: turn **Capture stalls** on in the plugin's settings, and set **Stall threshold** to 5.
+
+```code-button
+---
+caption: Turn the stall capture off
+---
+await require('/demoSetup.ts').changeSettings(app, { shouldCaptureStalls: false, stallThresholdInSeconds: 30 });
+```
+
 ## Where it shows
 
 - **The status bar** reads `Freezes: <count>, longest <duration>`. Click it for the history.
