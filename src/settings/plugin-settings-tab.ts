@@ -312,6 +312,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       this.getCpuProfileGroup(),
       this.getLoadOrderGroup(),
       this.getFreezeMonitorGroup(),
+      this.getStallCaptureGroup(),
       this.getMemoryTroubleshootingGroup(),
       this.getPluginLoadDelaysGroup(),
       this.getPluginLoadTimesGroup(),
@@ -924,6 +925,52 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           render: (setting) => {
             setting.addToggle((toggle) => {
               this.bind({ propertyName: 'shouldMeasurePluginLoadTimes', valueComponent: toggle });
+            });
+          }
+        })
+      ]
+    });
+  }
+
+  private getStallCaptureGroup(): SettingDefinitionGroup {
+    return this.settingGroupEx({
+      heading: 'Stall capture',
+      items: [
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('When Obsidian stays frozen for the threshold below, pause it for an instant, record the JavaScript call stack that was running, with the plugin it belongs to, and let it go on. The stack goes to ');
+            appendCodeBlock(f, 'stall-<time>.json');
+            f.appendText(' and a line to ');
+            appendCodeBlock(f, 'memory-trail.jsonl');
+            f.appendText(' in the diagnostics folder, again every threshold while the freeze lasts, so a stack that never changes shows as such. The freeze monitor cannot do this: it reports a freeze only once it ends ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+            f.createEl('br');
+            f.appendText('A watchdog in the main process notices the freeze. It keeps the debugger attached to the window with its breakpoints off, so a ');
+            appendCodeBlock(f, 'debugger');
+            f.appendText(' statement does not stop Obsidian while it runs.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Capture stalls',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({
+                onChanged: () => {
+                  this.refreshDomState();
+                },
+                propertyName: 'shouldCaptureStalls',
+                valueComponent: toggle
+              });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: 'Obsidian frozen for this many seconds counts as a stall. 5 or more.',
+          disabled: () => Platform.isMobile || !this.pluginSettingsComponent.settings.shouldCaptureStalls,
+          name: 'Stall threshold',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'stallThresholdInSeconds', valueComponent: numberComponent });
             });
           }
         })

@@ -61,6 +61,7 @@ import { PluginLoadTimes } from './plugin-load-times/plugin-load-times.ts';
 import { ShowPluginLoadTimesCommandHandler } from './plugin-load-times/show-plugin-load-times-command.ts';
 import { PluginSettingsComponent } from './settings/plugin-settings-component.ts';
 import { PluginSettingsTab } from './settings/plugin-settings-tab.ts';
+import { StallCaptureComponent } from './stall-capture/stall-capture-component.ts';
 import {
   CancelStartupBisectCommandHandler,
   ShowStartupBisectResultCommandHandler,
@@ -204,6 +205,14 @@ export class Plugin extends PluginBase {
             pluginNoticeComponent: this.pluginNoticeComponent,
             pluginSettingsComponent
           }),
+        pluginSettingsComponent
+      })
+    );
+
+    this.addChild(
+      new StallCaptureComponent({
+        app: this.app,
+        pluginId: this.manifest.id,
         pluginSettingsComponent
       })
     );

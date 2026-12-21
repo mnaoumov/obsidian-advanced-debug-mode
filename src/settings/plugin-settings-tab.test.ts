@@ -494,6 +494,33 @@ describe('PluginSettingsTab', () => {
     });
   });
 
+  describe('Stall capture group', () => {
+    it('should disable the threshold while the capture is off, and re-evaluate the rows when the switch changes', async () => {
+      const { pluginSettingsComponent, tab } = createPluginSettingsTab();
+      const group = getGroup(tab, 'Stall capture');
+      function getDisabledStates(): boolean[] {
+        return group.items.map((item) => castTo<DisabledPredicateRow>(item).disabled());
+      }
+
+      expect(getDisabledStates()).toEqual([false, true]);
+      vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
+        ...pluginSettingsComponent.defaultSettings,
+        shouldCaptureStalls: true
+      });
+      expect(getDisabledStates()).toEqual([false, false]);
+
+      const toggles = renderGroupToggles(tab, group);
+      const setPropertySpy = vi.spyOn(pluginSettingsComponent, 'setProperty').mockResolvedValue('');
+      const refreshDomStateSpy = vi.fn();
+      tab.refreshDomState = refreshDomStateSpy;
+      toggles.values().next().value?.onClick();
+      await waitForAllAsyncOperations();
+
+      expect(setPropertySpy).toHaveBeenCalledWith('shouldCaptureStalls', true);
+      expect(refreshDomStateSpy).toHaveBeenCalled();
+    });
+  });
+
   describe('Load order group', () => {
     it('should store the Load first switch', async () => {
       const { pluginSettingsComponent, tab } = createPluginSettingsTab();

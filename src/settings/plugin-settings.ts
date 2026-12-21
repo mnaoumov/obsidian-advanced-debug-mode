@@ -57,6 +57,8 @@ export class PluginSettings {
   public pluginLoadDelayPosition = PluginLoadDelayPosition.BeforeOnload;
   // Overrides `defaultPluginLoadDelayInMilliseconds`, keyed by plugin id.
   public pluginLoadDelaysInMilliseconds: Record<string, number> = {};
+  // Off by default: it keeps the renderer's debugger attached with its Debugger domain enabled, so a stall can be paused.
+  public shouldCaptureStalls = false;
   public shouldCloseDevToolsOnUnload = false;
   public shouldDelayPluginLoading = false;
   public shouldIncludeAsyncLongStackTraces = false;
@@ -83,4 +85,7 @@ export class PluginSettings {
   public shouldWriteMemoryTrail = true;
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public stackTraceLimit = 100;
+  // A renderer that sends no heartbeat for this long is stalled, and its stack is captured every as long while it lasts.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public stallThresholdInSeconds = 30;
 }

@@ -6,6 +6,11 @@ export const BYTES_IN_MEGABYTE = BYTES_IN_KILOBYTE * BYTES_IN_KILOBYTE;
 const BYTES_IN_GIGABYTE = BYTES_IN_MEGABYTE * BYTES_IN_KILOBYTE;
 const PERCENT = 100;
 
+/**
+ * The memory trail's file name in the diagnostics folder. The stall watchdog appends to it too.
+ */
+export const MEMORY_TRAIL_FILE_NAME = 'memory-trail.jsonl';
+
 // A heap snapshot is written by the process whose heap it describes, and V8 holds the serialized graph in memory while
 // it streams it out. The file itself is usually a little larger than the used heap, so the guard asks for twice that,
 // plus a margin that keeps the disk usable afterwards.

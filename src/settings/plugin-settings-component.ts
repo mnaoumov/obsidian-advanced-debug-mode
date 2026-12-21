@@ -12,6 +12,10 @@ import {
   isValidThreshold
 } from '../memory/memory-monitor.ts';
 import { isValidDelay } from '../plugin-load-delays/plugin-load-delays.ts';
+import {
+  isValidStallThreshold,
+  MIN_STALL_THRESHOLD_IN_SECONDS
+} from '../stall-capture/stall-capture.ts';
 import { PluginSettings } from './plugin-settings.ts';
 
 const DELAY_VALIDATION_MESSAGE = 'The delay must be a whole number of milliseconds, 0 or greater';
@@ -69,6 +73,11 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('freezeThresholdInMilliseconds', (value): MaybeReturn<string> => {
       if (!isValidFreezeThreshold(value)) {
         return 'The threshold must be a whole number of milliseconds, 50 or greater';
+      }
+    });
+    this.registerValidator('stallThresholdInSeconds', (value): MaybeReturn<string> => {
+      if (!isValidStallThreshold(value)) {
+        return `The threshold must be a whole number of seconds, ${String(MIN_STALL_THRESHOLD_IN_SECONDS)} or greater`;
       }
     });
     this.registerValidator('pluginLoadDelaysInMilliseconds', (value): MaybeReturn<string> => {

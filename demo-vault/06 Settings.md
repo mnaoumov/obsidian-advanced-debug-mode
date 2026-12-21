@@ -87,7 +87,7 @@ See [08 Memory troubleshooting](<./08 Memory troubleshooting.md>). Desktop only,
 - `shouldSampleAllocations`
   - whether Chromium's sampling heap profiler runs, and writes an allocation profile at the thresholds, in place of a snapshot that does not fit and on command (off by default).
 - `memoryDiagnosticsFolder`
-  - the absolute folder for the memory trail, the snapshots, the startup history of the plugin load times, the freeze trail and the CPU profiles. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
+  - the absolute folder for the memory trail, the snapshots, the startup history of the plugin load times, the freeze trail, the stall captures and the CPU profiles. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
 
 ## Plugin load times
 
@@ -112,6 +112,15 @@ See [10 Freeze monitor](<./10 Freeze monitor.md>).
   - how many seconds of the last 60 one culprit must block the window before a notice names it (10 by default).
 - `freezeNoticeCooldownInMinutes`
   - how long a notice for the same culprit stays away (10 by default).
+
+## Stall capture
+
+See [10 Freeze monitor](<./10 Freeze monitor.md#stall-capture>).
+
+- `shouldCaptureStalls`
+  - the switch (off by default, desktop only): a watchdog in Electron's main process captures the JavaScript stack of a window frozen for the threshold, every threshold while it lasts, into `stall-<time>.json` and `memory-trail.jsonl` in the diagnostics folder.
+- `stallThresholdInSeconds`
+  - how long the window must stay frozen to count as a stall (30 by default, a whole number, 5 or more).
 
 ## CPU profile
 
