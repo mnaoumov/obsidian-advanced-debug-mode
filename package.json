@@ -54,6 +54,7 @@
     "eslint": "$eslint",
     "glob": "^15.0.9",
     "katex": "^0.19.1",
+    "parse5": "^8.1.1",
     "type-fest": "$type-fest",
     "typescript": "$typescript"
   },
@@ -62,7 +63,7 @@
     "@mnaoumov/typescript-lib": "^4.2.1"
   },
   "devDependencies": {
-    "@astrojs/markdown-satteri": "^0.5.0",
+    "@astrojs/markdown-satteri": "^0.5.1",
     "@astrojs/starlight": "^0.43.4",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
@@ -75,7 +76,7 @@
     "@tsconfig/strictest": "^2.0.9",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "better-typescript-lib": "^2.12.0",
     "czg": "^1.14.1",
     "eruda": "^3.4.3",
