@@ -137,11 +137,8 @@ export class StallCaptureComponent extends ComponentEx {
     await this.startPromise;
   }
 
-  private getDiagnosticsFolder(): null | string {
-    if (this.getDiagnosticsFolderOverride) {
-      return this.getDiagnosticsFolderOverride();
-    }
-
+  // The desktop guard is the first statement on purpose: the community directory's review accepts an early return only at the start of the function.
+  private getDesktopDiagnosticsFolder(): null | string {
     if (!Platform.isDesktop) {
       return null;
     }
@@ -157,6 +154,10 @@ export class StallCaptureComponent extends ComponentEx {
       systemTemporaryFolder: os.tmpdir(),
       vaultName: this.app.vault.getName()
     });
+  }
+
+  private getDiagnosticsFolder(): null | string {
+    return this.getDiagnosticsFolderOverride ? this.getDiagnosticsFolderOverride() : this.getDesktopDiagnosticsFolder();
   }
 
   private async reload(): Promise<void> {
