@@ -289,6 +289,16 @@ describe('DesktopMemoryMonitorComponent', () => {
     expect(statusBarItem.isConnected).toBe(false);
   });
 
+  it('should write an event another component reports to the trail, with a sample', () => {
+    const { appendedLines, component } = createHarness();
+    component.load();
+
+    component.recordEvent('long stack traces paused');
+
+    expect(JSON.parse(appendedLines.at(-1) ?? '')).toMatchObject({ event: 'long stack traces paused', usedHeapBytes: GIGABYTE });
+    component.unload();
+  });
+
   it('should name the last command in the samples, and say that a synchronous one has ended', () => {
     const { commands, component, executeCommand, now } = createHarness();
     component.load();

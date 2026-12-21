@@ -130,6 +130,34 @@ describe('Desktop Integration', () => {
     expect(result.hasLongStackTrace).toBe(true);
   });
 
+  // The frames are lazy `Error.captureStackTrace` objects, formatted only when an error's stack is read, so this checks that
+  // the real renderer still prints every scheduling step, and the function that took it.
+  it('should name each scheduling step of a callback chain in an error stack', async () => {
+    const stack = await evalInObsidian({
+      async callback(): Promise<string> {
+        async function scheduleTimeoutFromThen(): Promise<string> {
+          return await new Promise<string>((resolve) => {
+            activeWindow.setTimeout(() => {
+              resolve(new Error('chained').stack ?? '');
+            }, 0);
+          });
+        }
+
+        // Built here rather than imported, because the callback runs in the page.
+        async function scheduleThen(): Promise<string> {
+          return await Promise.resolve(0).then(scheduleTimeoutFromThen);
+        }
+
+        return await scheduleThen();
+      }
+    });
+
+    expect(stack).toContain('at --- setTimeout --- (0)');
+    expect(stack).toContain('scheduleTimeoutFromThen');
+    expect(stack).toContain('at --- Promise.then --- (0)');
+    expect(stack).toContain('scheduleThen');
+  });
+
   it('should keep AggregateError errors and message with long stack traces on', async () => {
     const result = await evalInObsidian({
       callback() {

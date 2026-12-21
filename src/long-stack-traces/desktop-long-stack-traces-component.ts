@@ -3,6 +3,7 @@ import type { ConditionalKeys } from 'type-fest';
 import { AllWindowsEventComponent } from '@mnaoumov/obsidian-lib/components/all-windows-event-component';
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { filterInPlace } from '@mnaoumov/typescript-lib/array';
+import { getDebugger } from '@mnaoumov/typescript-lib/debug';
 import {
   assignWithNonEnumerableProperties,
   castTo
@@ -17,17 +18,51 @@ import type {
   AfterPatchParams
 } from './add-long-stack-traces-patch-component.ts';
 import type { PromiseHooks } from './desktop-async-long-stack-traces-component.ts';
+import type { HeapUsage } from './heap-capture-guard.ts';
 import type { GenericFunctionWithOriginalFunction } from './types.ts';
 
 import { AddLongStackTracesPatchComponent } from './add-long-stack-traces-patch-component.ts';
 import { AsyncLongStackTracesComponent } from './desktop-async-long-stack-traces-component.ts';
 import { eventHandlersMap } from './event-handlers-map.ts';
 import { EventTargetRemoveEventListenerPatchComponent } from './event-target-remove-event-listener-patch-component.ts';
+import {
+  formatHeapCaptureGuardChange,
+  HeapCaptureGuard
+} from './heap-capture-guard.ts';
 
 const PREPARE_STACK_TRACE_PROPERTY_NAME = 'prepareStackTrace';
 
+const LONG_STACK_TRACES_DEBUG_NAMESPACE = 'advanced-debug-mode:long-stack-traces';
+
+/**
+ * How many parent frames a chain keeps. A callback scheduled from inside another wrapped callback links to that
+ * callback's frame, so a loop that schedules its next step from the current one (a vault walk, a polling timer) grew
+ * the chain by one frame per step, and every frame held a captured stack trace: one vault held 51,300 of them after a
+ * full GC. Older frames are cut off, so a chain retains at most this many captures.
+ */
+export const MAX_PARENT_STACK_FRAMES = 20;
+
+/**
+ * How many frames of the code that schedules a callback are captured, before the internal frames that are filtered
+ * out. V8 sizes a capture by `Error.stackTraceLimit`, not by the real depth of the stack: measured in Node.js 24, a
+ * capture five frames deep cost 495 bytes at a limit of 10 and 3,092 bytes at 110, the limit the default setting
+ * gives. The frames nearest the scheduling call say where it was made, and the parent frames carry the rest.
+ */
+export const MAX_CAPTURED_FRAMES_PER_STACK_FRAME = 10;
+
+/**
+ * A plain object `Error.captureStackTrace` was called on. V8 keeps the structured trace and formats the `stack`
+ * string only when it is first read, so a frame that is never printed is never formatted.
+ */
+export interface StackCapture {
+  readonly stack?: unknown;
+}
+
 export interface StackFrame {
-  readonly parentStackError: Error;
+  readonly capture: StackCapture;
+  readonly executingPromise: null | Promise<unknown>;
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Cut by a later capture once the chain is MAX_PARENT_STACK_FRAMES long.
+  parentStackFrame: StackFrame | undefined;
   readonly title: string;
 }
 
@@ -48,9 +83,11 @@ interface LongStackTracesDesktopComponentAdjustStackLinesParams {
 interface LongStackTracesDesktopComponentConstructorParams {
   readonly app: App;
   readonly nodeProcess: NodeJS.Process;
+  readonly onHeapCaptureGuardChange?: ((this: void, message: string) => void) | undefined;
   readonly pluginId: string;
   readonly pluginSettingsComponent: PluginSettingsComponent;
   readonly promiseHooks: PromiseHooks;
+  readonly readHeapUsage: (this: void) => HeapUsage;
 }
 
 type LongStackTracesDesktopComponentPatchWithLongStackTracesParams<$Object extends object> = PatchParams<$Object>;
@@ -82,6 +119,8 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
 
   private asyncLongStackTracesComponent?: AsyncLongStackTracesComponent;
 
+  private readonly heapCaptureGuard: HeapCaptureGuard;
+
   private internalStackFrameLocations: string[] = [];
 
   private readonly nodeProcess: NodeJS.Process;
@@ -104,6 +143,16 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
     this.pluginId = params.pluginId;
     this.pluginSettingsComponent = params.pluginSettingsComponent;
     this.promiseHooks = params.promiseHooks;
+    this.heapCaptureGuard = new HeapCaptureGuard({
+      getThresholdInPercent: (): number => this.pluginSettingsComponent.settings.memoryWarningThresholdInPercent,
+      getTime: (): number => performance.now(),
+      onChange: (change): void => {
+        const message = formatHeapCaptureGuardChange(change);
+        getDebugger(LONG_STACK_TRACES_DEBUG_NAMESPACE)(message);
+        params.onHeapCaptureGuardChange?.(message);
+      },
+      readHeapUsage: params.readHeapUsage
+    });
   }
 
   public addStackFrame(params: LongStackTracesDesktopComponentAddStackFrameParams): void {
@@ -127,7 +176,7 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
 
     if (parentStackFrame) {
       this.addStackFrame({
-        newLines: ensureNonNullable(parentStackFrame.parentStackError.stack).split('\n').slice(1),
+        newLines: this.getStackFrameLines(parentStackFrame),
         previousLines: lines,
         title: parentStackFrame.title
       });
@@ -135,6 +184,45 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
 
     this.applyStackTraceLimit(lines);
     this.asyncLongStackTracesComponent?.adjustStackLines(lines, executingPromise);
+  }
+
+  /**
+   * Captures the frame a callback scheduled now will run under, or returns `null` while the heap guard has
+   * paused capturing.
+   *
+   * @param title - The frame's title, such as `Promise.then`.
+   * @returns The frame, linked to the frame the current code runs under.
+   */
+  public captureStackFrame(title: string): null | StackFrame {
+    if (this.heapCaptureGuard.isSuspended()) {
+      return null;
+    }
+
+    const capture: StackCapture = {};
+    const OriginalError = this.OriginalError;
+    const stackTraceLimit = OriginalError.stackTraceLimit;
+    OriginalError.stackTraceLimit = Math.min(this.stackTraceLimit, MAX_CAPTURED_FRAMES_PER_STACK_FRAME) + this.getAdditionalStackFramesCount();
+    try {
+      OriginalError.captureStackTrace(capture);
+    } finally {
+      OriginalError.stackTraceLimit = stackTraceLimit;
+    }
+
+    const parentStackFrame = this.parentStackFrame;
+    let ancestor = parentStackFrame;
+    for (let depth = 1; depth < MAX_PARENT_STACK_FRAMES && ancestor; depth++) {
+      ancestor = ancestor.parentStackFrame;
+    }
+    if (ancestor) {
+      ancestor.parentStackFrame = undefined;
+    }
+
+    return {
+      capture,
+      executingPromise: this.getExecutingPromise(),
+      parentStackFrame,
+      title
+    };
   }
 
   public override onload(): void {
@@ -283,6 +371,21 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
 
   private getExecutingPromise(): null | Promise<unknown> {
     return this.asyncLongStackTracesComponent?.getExecutingPromise() ?? null;
+  }
+
+  /**
+   * The lines a frame stands for: its own captured trace, then its parent chain and async frames, exactly as the
+   * `stack` of an error created where the frame was captured would read.
+   *
+   * @param stackFrame - The frame.
+   * @returns The lines, without the header line.
+   */
+  private getStackFrameLines(stackFrame: StackFrame): string[] {
+    const stack = stackFrame.capture.stack;
+    // A caller-installed `Error.prepareStackTrace` may format the capture as something other than a string.
+    const lines = typeof stack === 'string' ? stack.split('\n').slice(1) : [];
+    this.adjustStackLines({ executingPromise: stackFrame.executingPromise, lines, parentStackFrame: stackFrame.parentStackFrame });
+    return lines;
   }
 
   private getStackTraceLimit(): number {

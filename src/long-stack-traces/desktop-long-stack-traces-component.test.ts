@@ -2,7 +2,10 @@ import type { DataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 
 import { errorToString } from '@mnaoumov/typescript-lib/error';
-import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import {
   ensureGenericObject,
@@ -21,9 +24,16 @@ import {
   vi
 } from 'vitest';
 
+import type { StackFrame } from './desktop-long-stack-traces-component.ts';
+import type { HeapUsage } from './heap-capture-guard.ts';
+
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { PluginSettings } from '../settings/plugin-settings.ts';
-import { LongStackTracesDesktopComponent } from './desktop-long-stack-traces-component.ts';
+import {
+  LongStackTracesDesktopComponent,
+  MAX_CAPTURED_FRAMES_PER_STACK_FRAME,
+  MAX_PARENT_STACK_FRAMES
+} from './desktop-long-stack-traces-component.ts';
 
 interface BrandedNameHolder {
   readonly brandedName?: string;
@@ -57,7 +67,8 @@ function createComponent(settingsOverrides?: Partial<PluginSettings>): CreateCom
     nodeProcess: process,
     pluginId: 'test-plugin',
     pluginSettingsComponent,
-    promiseHooks
+    promiseHooks,
+    readHeapUsage: (): HeapUsage => ({ heapSizeLimitInBytes: 1, usedHeapSizeInBytes: 0 })
   });
   return { component, pluginSettingsComponent };
 }
@@ -306,7 +317,9 @@ describe('LongStackTracesComponentDesktop', () => {
 
     const parentError = new component.OriginalError('parent');
     const parentStackFrame = {
-      parentStackError: parentError,
+      capture: parentError,
+      executingPromise: null,
+      parentStackFrame: undefined,
       title: 'setTimeout'
     };
 
@@ -435,7 +448,7 @@ describe('LongStackTracesComponentDesktop', () => {
 
     const parentStackError = new savedError('parent');
     expect(parentStackError.stack).toBeDefined();
-    component.parentStackFrame = { parentStackError, title: 'parent frame' };
+    component.parentStackFrame = { capture: parentStackError, executingPromise: null, parentStackFrame: undefined, title: 'parent frame' };
     window.Error.prepareStackTrace = (error: Error): string => `Formatted ${error.message}`;
     const stack = new window.Error('child').stack;
     component.parentStackFrame = undefined;
@@ -535,7 +548,7 @@ describe('LongStackTracesComponentDesktop', () => {
     component.load();
 
     const parentStackError = new window.Error('parent');
-    component.parentStackFrame = { parentStackError, title: 'parentTitle' };
+    component.parentStackFrame = { capture: parentStackError, executingPromise: null, parentStackFrame: undefined, title: 'parentTitle' };
     const error = new AggregateError([], 'aggregate message');
     component.parentStackFrame = undefined;
 
@@ -718,7 +731,7 @@ describe('LongStackTracesComponentDesktop', () => {
 
     const PatchedDataStackError = castTo<typeof DataStackError>(windowWithErrors['DataStackError']);
     const parentStackError = new window.Error('parent');
-    component.parentStackFrame = { parentStackError, title: 'parentTitle' };
+    component.parentStackFrame = { capture: parentStackError, executingPromise: null, parentStackFrame: undefined, title: 'parentTitle' };
     const error = new PatchedDataStackError('data stack');
     component.parentStackFrame = undefined;
 
@@ -824,6 +837,160 @@ describe('LongStackTracesComponentDesktop', () => {
       isFinallyCalled = true;
     });
     expect(isFinallyCalled).toBe(true);
+
+    component.unload();
+  });
+
+  // Vitest's runner calls `then` on each awaited promise too, so captures are counted only over synchronous code.
+  it('should capture one frame for a then call with both handlers, linked to the frame it runs under', async () => {
+    const { component } = createComponent();
+    component.load();
+
+    const outerFrame = ensureNonNullable(component.captureStackFrame('outer'));
+    const captureSpy = vi.spyOn(component, 'captureStackFrame');
+    component.parentStackFrame = outerFrame;
+    let innerFrame: StackFrame | undefined;
+    // eslint-disable-next-line unicorn/prefer-then-catch -- A `then` call with both handlers is the case under test.
+    const settled = noopAsync().then(() => {
+      innerFrame = component.parentStackFrame;
+    }, () => undefined);
+    component.parentStackFrame = undefined;
+    expect(captureSpy.mock.calls).toEqual([['Promise.then']]);
+    await settled;
+
+    expect(innerFrame?.title).toBe('Promise.then');
+    expect(innerFrame?.parentStackFrame).toBe(outerFrame);
+
+    component.unload();
+  });
+
+  it('should not wrap the engine callbacks Promise.all and new Promise pass, but should wrap a bound function', async () => {
+    const { component } = createComponent();
+    component.load();
+    const captureSpy = vi.spyOn(component, 'captureStackFrame');
+
+    const all = Promise.all([Promise.resolve(1), Promise.resolve(2)]);
+    const resolvedThrough = new Promise<void>((resolve, reject) => {
+      // eslint-disable-next-line unicorn/prefer-then-catch -- The engine's own resolving functions are the handlers under test.
+      noopAsync().then(resolve, reject);
+    });
+    expect(captureSpy).not.toHaveBeenCalled();
+
+    const bound = noopAsync().then(noop.bind(undefined));
+    expect(captureSpy.mock.calls).toEqual([['Promise.then']]);
+
+    await Promise.all([all, resolvedThrough, bound]);
+    component.unload();
+  });
+
+  it('should pass the original arguments through when no handler is wrapped', async () => {
+    const { component } = createComponent();
+    component.load();
+    const captureSpy = vi.spyOn(component, 'captureStackFrame');
+
+    const passedThrough = Promise.resolve(7).then();
+    expect(captureSpy).not.toHaveBeenCalled();
+    expect(await passedThrough).toBe(7);
+
+    component.unload();
+  });
+
+  it('should keep at most MAX_PARENT_STACK_FRAMES parent frames in a chain', () => {
+    const { component } = createComponent();
+    component.load();
+
+    const frames: StackFrame[] = [];
+    for (let index = 0; index <= MAX_PARENT_STACK_FRAMES + 2; index++) {
+      const frame = ensureNonNullable(component.captureStackFrame(`frame ${String(index)}`));
+      frames.push(frame);
+      component.parentStackFrame = frame;
+    }
+    component.parentStackFrame = undefined;
+
+    let chainLength = 0;
+    for (let frame: StackFrame | undefined = frames.at(-1); frame; frame = frame.parentStackFrame) {
+      chainLength++;
+    }
+    expect(chainLength).toBe(MAX_PARENT_STACK_FRAMES + 1);
+    expect(frames[0]?.parentStackFrame).toBeUndefined();
+
+    component.unload();
+  });
+
+  it('should capture a bounded number of frames and put the stack trace limit back', () => {
+    const { component } = createComponent({ shouldIncludeInternalStackFrames: true });
+    component.load();
+    const limitBefore = component.OriginalError.stackTraceLimit;
+
+    function recurse(depth: number): null | StackFrame {
+      return depth === 0 ? component.captureStackFrame('deep') : recurse(depth - 1);
+    }
+    const frame = ensureNonNullable(recurse(MAX_CAPTURED_FRAMES_PER_STACK_FRAME * 3));
+    const stack = frame.capture.stack as string;
+
+    expect(stack.split('\n').slice(1)).toHaveLength(MAX_CAPTURED_FRAMES_PER_STACK_FRAME);
+    expect(component.OriginalError.stackTraceLimit).toBe(limitBefore);
+
+    component.unload();
+  });
+
+  it('should add a parent frame to an error created under it', () => {
+    const { component } = createComponent();
+    component.load();
+
+    component.parentStackFrame = component.captureStackFrame('scheduled here') ?? undefined;
+    const error = new Error('child');
+    component.parentStackFrame = undefined;
+
+    expect(error.stack).toContain('at --- scheduled here --- (0)');
+
+    expect(error.stack).toContain('at --- scheduled here --- (0)');
+
+    component.unload();
+  });
+
+  it('should add no lines for a parent frame a caller-installed Error.prepareStackTrace formats as a non-string', () => {
+    const { component } = createComponent();
+    component.load();
+
+    window.Error.prepareStackTrace = returnCallSites;
+    const parentStackFrame = ensureNonNullable(component.captureStackFrame('call sites'));
+    const lines = ['    at currentFn (current.js:1:0)'];
+    component.adjustStackLines({ executingPromise: null, lines, parentStackFrame });
+    Reflect.deleteProperty(window.Error, 'prepareStackTrace');
+
+    expect(lines).toEqual(['    at currentFn (current.js:1:0)']);
+
+    component.unload();
+  });
+
+  it('should stop capturing while the heap is at the warning threshold, and report it once', async () => {
+    let usedHeapSize = 90;
+    const onHeapCaptureGuardChange = vi.fn();
+    const pluginSettingsComponent = createSettingsComponent({ memoryWarningThresholdInPercent: 80 });
+    const component = new LongStackTracesDesktopComponent({
+      app: new App(),
+      nodeProcess: process,
+      onHeapCaptureGuardChange,
+      pluginId: 'test-plugin',
+      pluginSettingsComponent,
+      promiseHooks,
+      readHeapUsage: (): HeapUsage => ({ heapSizeLimitInBytes: 100, usedHeapSizeInBytes: usedHeapSize })
+    });
+    component.load();
+
+    expect(component.captureStackFrame('paused')).toBeNull();
+    const handler = vi.fn();
+    await noopAsync().then(handler);
+    expect(handler).toHaveBeenCalledOnce();
+    expect(onHeapCaptureGuardChange).toHaveBeenCalledOnce();
+    expect(onHeapCaptureGuardChange).toHaveBeenCalledWith(expect.stringContaining('long stack traces paused'));
+
+    usedHeapSize = 10;
+    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(Number.MAX_SAFE_INTEGER);
+    expect(component.captureStackFrame('resumed')).not.toBeNull();
+    nowSpy.mockRestore();
+    expect(onHeapCaptureGuardChange).toHaveBeenLastCalledWith('long stack traces resumed: the heap is at 10% of its limit');
 
     component.unload();
   });

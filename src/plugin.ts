@@ -280,6 +280,9 @@ export class Plugin extends PluginBase {
     this.addChild(
       new LongStackTracesComponent({
         app: this.app,
+        onHeapCaptureGuardChange: (message): void => {
+          memoryMonitorComponent.getDesktopComponent()?.recordEvent(message);
+        },
         pluginId: this.manifest.id,
         pluginSettingsComponent
       })

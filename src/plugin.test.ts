@@ -30,6 +30,7 @@ import {
 } from 'vitest';
 
 import type { FreezeProfilerHost } from './freeze-profiler/freeze-profiler-component.ts';
+import type { DesktopMemoryMonitorComponent } from './memory/desktop-memory-monitor-component.ts';
 
 import { CpuProfileComponent } from './cpu-profile/cpu-profile-component.ts';
 import { DebugSwitchesComponent } from './debug-controls/debug-switches-component.ts';
@@ -38,6 +39,7 @@ import { FreezeMonitorComponent } from './freeze-monitor/freeze-monitor-componen
 import { FreezeProfilerComponent } from './freeze-profiler/freeze-profiler-component.ts';
 import { ErrorStackTraceLimitComponent } from './long-stack-traces/error-stack-trace-limit-component.ts';
 import { LongStackTracesComponent } from './long-stack-traces/long-stack-traces-component.ts';
+import { MemoryMonitorComponent } from './memory/memory-monitor-component.ts';
 import { AbortSharedOperationCommandHandler } from './operations/abort-shared-operation-command.ts';
 import { LongRunningTasksComponent } from './operations/long-running-tasks-component.ts';
 import { OpenPluginDebugMessagesViewCommandHandler } from './plugin-debug-messages/open-plugin-debug-messages-view-command.ts';
@@ -269,6 +271,11 @@ describe('Plugin', () => {
     expect(addChildSpy.mock.calls.map(([child]) => child)).toContain(vi.mocked(LongRunningTasksComponent).mock.results[0]?.value);
     expect(ErrorStackTraceLimitComponent).toHaveBeenCalledOnce();
     expect(LongStackTracesComponent).toHaveBeenCalledOnce();
+    // A pause or resume of long stack traces under a full heap goes to the memory trail.
+    const recordEvent = vi.fn<DesktopMemoryMonitorComponent['recordEvent']>();
+    vi.spyOn(MemoryMonitorComponent.prototype, 'getDesktopComponent').mockReturnValue(castTo<DesktopMemoryMonitorComponent>({ recordEvent }));
+    vi.mocked(LongStackTracesComponent).mock.calls[0]?.[0].onHeapCaptureGuardChange?.('long stack traces paused');
+    expect(recordEvent).toHaveBeenCalledWith('long stack traces paused');
     expect(addChildSpy.mock.calls.map(([child]) => child)).toContain(vi.mocked(DebugSwitchesComponent).mock.results[0]?.value);
   });
 
