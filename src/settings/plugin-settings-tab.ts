@@ -612,7 +612,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           }
         }),
         this.settingEx({
-          desc: 'At this share of the heap limit, in percent, show a notice and log the heap spaces, the growth rate and the last command to the console.',
+          desc: 'At this share of the heap limit, in percent, show a notice and log the heap spaces, the growth rate and the last command to the console. Long stack traces also pause at this share, with the monitor on or off, until the heap falls 5 points below it.',
           disabled: isOff,
           name: 'Warning threshold',
           render: (setting) => {

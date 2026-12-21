@@ -1,6 +1,5 @@
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
 import { createFunction } from '@mnaoumov/typescript-lib/function';
-import { ValueWrapper } from '@mnaoumov/typescript-lib/value-wrapper';
 
 import type {
   LongStackTracesDesktopComponent,
@@ -39,15 +38,17 @@ interface AddLongStackTracesPatchComponentPatchWithLongStackTracesParams {
   readonly originalThis: unknown;
 }
 
-interface AddLongStackTracesPatchComponentWrapWithStackTracesImplParams {
-  readonly stackFrame: StackFrame;
-  readonly wrappedFunction: () => unknown;
-}
-
 interface AddLongStackTracesPatchComponentWrapWithStackTracesParams extends AddLongStackTracesPatchComponentPatchWithLongStackTracesParams {
   // eslint-disable-next-line unicorn/name-replacements -- The rule's replacement `function` is a reserved word and cannot be a binding name.
   readonly fn: GenericFunctionWithOriginalFunction;
+  readonly stackFrame: StackFrame;
 }
+
+const BOUND_FUNCTION_NAME_PREFIX = 'bound ';
+const NATIVE_CODE_SUFFIX = '{ [native code] }';
+// Read once, so a later replacement of `Function.prototype.toString` cannot change what the check sees.
+// eslint-disable-next-line @typescript-eslint/unbound-method -- Called with an explicit `this` through `call`.
+const functionToString = Function.prototype.toString;
 
 export class AddLongStackTracesPatchComponent extends MonkeyAroundComponent {
   private readonly $object: GenericFunctionWithOriginalFunctionObject;
@@ -89,7 +90,9 @@ export class AddLongStackTracesPatchComponent extends MonkeyAroundComponent {
 
   private patchWithLongStackTraces(params: AddLongStackTracesPatchComponentPatchWithLongStackTracesParams): unknown {
     const handlerArgumentIndices = Array.isArray(this.handlerArgumentIndex) ? this.handlerArgumentIndex : [this.handlerArgumentIndex];
-    const argumentsWithWrappedHandler = [...params.originalArguments];
+    let argumentsWithWrappedHandler: undefined | unknown[];
+    // One capture per call, shared by its handlers: `then(onFulfilled, onRejected)` is scheduled from one place.
+    let stackFrame: null | StackFrame = null;
 
     for (const handlerArgumentIndex of handlerArgumentIndices) {
       // This patch serves many signatures, so the handler's position comes from its configuration rather than a named binding.
@@ -103,58 +106,69 @@ export class AddLongStackTracesPatchComponent extends MonkeyAroundComponent {
         });
       } else if (typeof handler === 'function') {
         $function = handler as GenericFunctionWithOriginalFunction;
+        if (isEngineCallback($function)) {
+          continue;
+        }
       } else if (isEventListenerObject(handler)) {
         $function = handler.handleEvent.bind(handler) as GenericFunctionWithOriginalFunction;
       } else {
         continue;
       }
 
-      const wrappedHandler = this.wrapWithStackTraces({
+      stackFrame ??= this.longStackTracesDesktopComponent.captureStackFrame(this.stackFrameTitle);
+      if (!stackFrame) {
+        // The heap guard paused capturing.
+        break;
+      }
+
+      argumentsWithWrappedHandler ??= [...params.originalArguments];
+      argumentsWithWrappedHandler[handlerArgumentIndex] = this.wrapWithStackTraces({
         ...params,
         // eslint-disable-next-line unicorn/name-replacements -- The rule's replacement `function` is a reserved word and cannot be a binding name.
-        fn: $function
+        fn: $function,
+        stackFrame
       });
-
-      argumentsWithWrappedHandler[handlerArgumentIndex] = wrappedHandler;
     }
 
-    return params.originalMethodBound(...argumentsWithWrappedHandler);
+    return params.originalMethodBound(...(argumentsWithWrappedHandler ?? params.originalArguments));
   }
 
   private wrapWithStackTraces(params: AddLongStackTracesPatchComponentWrapWithStackTracesParams): GenericFunctionWithOriginalFunction {
-    const stackFrame = {
-      parentStackError: new Error(),
-      title: this.stackFrameTitle
-    };
-
-    const thisWrapper = ValueWrapper.of(this);
+    const { fn: $function, stackFrame } = params;
+    const longStackTracesDesktopComponent = this.longStackTracesDesktopComponent;
 
     this.afterPatch?.({
       // eslint-disable-next-line unicorn/name-replacements -- The rule's replacement `function` is a reserved word and cannot be a binding name.
-      fn: params.fn,
+      fn: $function,
       originalArguments: params.originalArguments,
       originalThis: params.originalThis,
       wrappedFunction: wrappedFunction2
     });
 
-    return Object.assign(wrappedFunction2, { originalFunction: params.fn });
+    return Object.assign(wrappedFunction2, { originalFunction: $function });
 
     function wrappedFunction2(this: unknown, ...wrappedFunctionArguments: unknown[]): unknown {
-      return thisWrapper.value.wrapWithStackTracesImpl({
-        stackFrame,
-        wrappedFunction: () => params.fn.call(this, ...wrappedFunctionArguments)
-      });
+      const previousParentStackFrame = longStackTracesDesktopComponent.parentStackFrame;
+      longStackTracesDesktopComponent.parentStackFrame = stackFrame;
+
+      try {
+        return $function.apply(this, wrappedFunctionArguments);
+      } finally {
+        longStackTracesDesktopComponent.parentStackFrame = previousParentStackFrame;
+      }
     }
   }
+}
 
-  private wrapWithStackTracesImpl(params: AddLongStackTracesPatchComponentWrapWithStackTracesImplParams): unknown {
-    const previousParentStackFrame = this.longStackTracesDesktopComponent.parentStackFrame;
-    this.longStackTracesDesktopComponent.parentStackFrame = params.stackFrame;
-
-    try {
-      return params.wrappedFunction();
-    } finally {
-      this.longStackTracesDesktopComponent.parentStackFrame = previousParentStackFrame;
-    }
-  }
+/**
+ * Whether a callback is the engine's own: the resolving functions `new Promise` hands its executor, and the element
+ * functions `Promise.all` and its siblings pass to each element's `then`. Their body is native, so no error can be
+ * created inside them and a long stack trace for them would never be read; `Promise.all` over a vault's files wrapped
+ * two of them per file. A bound function also reads as native, and its target may be anything, so it is still wrapped.
+ *
+ * @param callback - The callback.
+ * @returns Whether it is an engine function that is not bound.
+ */
+function isEngineCallback(callback: GenericFunctionWithOriginalFunction): boolean {
+  return !callback.name.startsWith(BOUND_FUNCTION_NAME_PREFIX) && functionToString.call(callback).endsWith(NATIVE_CODE_SUFFIX);
 }

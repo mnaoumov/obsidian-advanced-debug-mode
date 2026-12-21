@@ -188,6 +188,16 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     }, settings.memorySampleIntervalInSeconds * MILLISECONDS_IN_SECOND));
   }
 
+  /**
+   * Writes a trail line for something another component did, such as long stack traces pausing under a full heap.
+   * Like every trail line, it carries a sample, and so starts a new interval of vault event counts.
+   *
+   * @param $event - What happened.
+   */
+  public recordEvent($event: string): void {
+    this.appendTrail(this.readSample(), $event);
+  }
+
   public async takeHeapSnapshot(reason: string): Promise<null | string> {
     const folder = this.getDiagnosticsFolder();
     const usedHeapBytes = this.v8.getHeapStatistics().used_heap_size;

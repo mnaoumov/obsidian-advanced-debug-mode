@@ -90,6 +90,15 @@ Uncaught Error: Error from alpha11
     at alpha1 (<anonymous>)
 ```
 
+## What it costs
+
+Every callback scheduled through one of those APIs takes a snapshot of the stack it was scheduled from, so a burst of promise callbacks costs memory. The plugin keeps that cost bounded:
+
+1. A snapshot is formatted into text only when an error's stack is read, and it keeps the 10 frames nearest the scheduling call.
+2. A chain keeps the 20 most recent hops. A loop that schedules its next step from the current one would otherwise keep every step alive.
+3. The engine's own callbacks get no snapshot. These are the resolving functions that `new Promise` hands its executor, and the functions `Promise.all` passes to each element.
+4. While the heap is at or over the memory **Warning threshold** (`memoryWarningThresholdInPercent`, 70% by default), callbacks scheduled from then on get no long stack trace. Capturing resumes once the heap falls 5 points below the threshold. Each pause and resume goes to the memory trail when **Desktop: Monitor memory** is on, and to the `advanced-debug-mode:long-stack-traces` debug namespace.
+
 ## Related settings
 
 - `shouldIncludeLongStackTraces` turns this feature on or off (on by default).

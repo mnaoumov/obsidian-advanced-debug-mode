@@ -18,6 +18,8 @@ import {
   vi
 } from 'vitest';
 
+import type { LongStackTracesDesktopComponent } from './desktop-long-stack-traces-component.ts';
+
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { LongStackTracesComponent } from './long-stack-traces-component.ts';
 
@@ -112,6 +114,8 @@ describe('LongStackTracesComponent', () => {
       nodeProcess: process,
       promiseHooks
     }));
+    const [params] = MockLongStackTracesDesktopComponent.mock.calls[0] as ConstructorParameters<typeof LongStackTracesDesktopComponent>;
+    expect(params.readHeapUsage()).toEqual({ heapSizeLimitInBytes: expect.any(Number) as number, usedHeapSizeInBytes: expect.any(Number) as number });
 
     component.unload();
   });

@@ -17,6 +17,8 @@ import {
 } from 'vitest';
 
 import type { PromiseHooks } from './desktop-async-long-stack-traces-component.ts';
+import type { StackFrame } from './desktop-long-stack-traces-component.ts';
+import type { HeapUsage } from './heap-capture-guard.ts';
 
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { PluginSettings } from '../settings/plugin-settings.ts';
@@ -34,7 +36,7 @@ interface AsyncComponentPrivateMembers {
 interface AsyncStackFrameEntry {
   readonly currentError: Error;
   readonly parentPromise: null | Promise<unknown>;
-  readonly parentStackFrame: ParentStackFrame | undefined;
+  readonly parentStackFrame: StackFrame | undefined;
 }
 
 interface CreateComponentsOptions {
@@ -55,11 +57,6 @@ interface FakePromiseHooks {
   readonly stop: () => void;
 }
 
-interface ParentStackFrame {
-  readonly parentStackError: Error;
-  readonly title: string;
-}
-
 const COMMAND_LINE_API_PROPERTY_NAME = '$_';
 
 function createComponents(options: CreateComponentsOptions = {}): CreateComponentsResult {
@@ -78,7 +75,8 @@ function createComponents(options: CreateComponentsOptions = {}): CreateComponen
     nodeProcess: process,
     pluginId: 'test-plugin',
     pluginSettingsComponent,
-    promiseHooks: componentPromiseHooks
+    promiseHooks: componentPromiseHooks,
+    readHeapUsage: (): HeapUsage => ({ heapSizeLimitInBytes: 1, usedHeapSizeInBytes: 0 })
   });
 
   const ComponentEx = new AsyncLongStackTracesComponent({
@@ -360,7 +358,9 @@ describe('AsyncLongStackTracesComponent', () => {
     parentError.stack = 'Error: parent\n    at parentFn (parent-file.js:5:0)';
 
     const parentStackFrame = {
-      parentStackError: parentError,
+      capture: parentError,
+      executingPromise: null,
+      parentStackFrame: undefined,
       title: 'setTimeout'
     };
     componentAny.promiseStackFrameMap.set(promise, {

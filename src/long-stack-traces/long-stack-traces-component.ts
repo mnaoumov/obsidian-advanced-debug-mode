@@ -6,21 +6,25 @@ import {
 } from 'obsidian';
 
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
+import type { HeapUsage } from './heap-capture-guard.ts';
 
 interface LongStackTracesComponentConstructorParams {
   readonly app: App;
+  readonly onHeapCaptureGuardChange?: (this: void, message: string) => void;
   readonly pluginId: string;
   readonly pluginSettingsComponent: PluginSettingsComponent;
 }
 
 export class LongStackTracesComponent extends ComponentEx {
   private readonly app: App;
+  private readonly onHeapCaptureGuardChange: ((this: void, message: string) => void) | undefined;
   private readonly pluginId: string;
   private readonly pluginSettingsComponent: PluginSettingsComponent;
 
   public constructor(params: LongStackTracesComponentConstructorParams) {
     super();
     this.app = params.app;
+    this.onHeapCaptureGuardChange = params.onHeapCaptureGuardChange;
     this.pluginId = params.pluginId;
     this.pluginSettingsComponent = params.pluginSettingsComponent;
   }
@@ -37,10 +41,15 @@ export class LongStackTracesComponent extends ComponentEx {
       const longStackTracesComponentDesktop = new desktopModule.LongStackTracesDesktopComponent({
         app: this.app,
         nodeProcess,
+        onHeapCaptureGuardChange: this.onHeapCaptureGuardChange,
         pluginId: this.pluginId,
         pluginSettingsComponent: this.pluginSettingsComponent,
         // eslint-disable-next-line n/no-unsupported-features/node-builtins -- Obsidian's Electron runs a Node.js far past 17.1.0, where v8.promiseHooks is stable; the lint floor is not the runtime.
-        promiseHooks: v8.promiseHooks
+        promiseHooks: v8.promiseHooks,
+        readHeapUsage: (): HeapUsage => {
+          const heapStatistics = v8.getHeapStatistics();
+          return { heapSizeLimitInBytes: heapStatistics.heap_size_limit, usedHeapSizeInBytes: heapStatistics.used_heap_size };
+        }
       });
       this.addChild(longStackTracesComponentDesktop);
     }
