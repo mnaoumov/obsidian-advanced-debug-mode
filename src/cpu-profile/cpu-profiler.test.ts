@@ -23,6 +23,7 @@ interface MockDebugger extends RendererDebugger {
 
 function createDebugger(isAttachedAtStart: boolean): MockDebugger {
   let isAttached = isAttachedAtStart;
+  const sendCommand = vi.fn<(method: string, commandParams?: object) => Promise<unknown>>((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: PROFILE } : {}));
   return {
     attach: vi.fn<(protocolVersion?: string) => void>(() => {
       isAttached = true;
@@ -31,7 +32,9 @@ function createDebugger(isAttachedAtStart: boolean): MockDebugger {
       isAttached = false;
     }),
     isAttached: () => isAttached,
-    sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: PROFILE } : {}))
+    isDevToolsOpen: () => false,
+    sendCommand,
+    sendCommandsForJson: async (commands) => JSON.stringify(await Promise.all(commands.map(({ method, params }) => params ? sendCommand(method, params) : sendCommand(method))))
   };
 }
 
@@ -48,7 +51,7 @@ describe('recordCpuProfile', () => {
     expect(cdp.sendCommand).not.toHaveBeenCalledWith('Profiler.stop');
     await vi.advanceTimersByTimeAsync(1);
 
-    await expect(promise).resolves.toBe(PROFILE);
+    await expect(promise).resolves.toEqual(PROFILE);
     expect(cdp.attach).toHaveBeenCalledWith('1.3');
     expect(cdp.sendCommand.mock.calls.map(([method]) => method)).toEqual(['Profiler.enable', 'Profiler.setSamplingInterval', 'Profiler.start', 'Profiler.stop']);
     expect(cdp.detach).toHaveBeenCalledOnce();
@@ -60,7 +63,7 @@ describe('recordCpuProfile', () => {
     const promise = recordCpuProfile({ debugger: cdp, durationInMilliseconds: 60_000, signal: abortController.signal });
     abortController.abort();
 
-    await expect(promise).resolves.toBe(PROFILE);
+    await expect(promise).resolves.toEqual(PROFILE);
     expect(cdp.attach).not.toHaveBeenCalled();
     expect(cdp.detach).not.toHaveBeenCalled();
   });
@@ -83,7 +86,7 @@ describe('recordCpuProfile', () => {
       abortController.abort();
     });
 
-    await expect(recordCpuProfile({ debugger: cdp, durationInMilliseconds: 60_000, onStarted, signal: abortController.signal })).resolves.toBe(PROFILE);
+    await expect(recordCpuProfile({ debugger: cdp, durationInMilliseconds: 60_000, onStarted, signal: abortController.signal })).resolves.toEqual(PROFILE);
     expect(onStarted).toHaveBeenCalledOnce();
   });
 });

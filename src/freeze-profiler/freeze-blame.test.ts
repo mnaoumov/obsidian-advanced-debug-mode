@@ -49,9 +49,11 @@ const ANALYSIS: FreezeSegmentAnalysis = {
 const RECORD: FreezeProfileRecord = {
   activity: 'command app:reload ended 3s ago (ran 0s)',
   analysis: ANALYSIS,
-  overheadInMilliseconds: 42.345,
+  ownTimeInMilliseconds: 42.345,
   profileFilePath: '/tmp/freeze-profile.cpuprofile',
-  timestamp: START
+  timestamp: START,
+  unrecordedGapInMilliseconds: 0.42,
+  waitInMilliseconds: 1500
 };
 
 describe('BlockedTimeWindow', () => {
@@ -149,13 +151,15 @@ describe('formatFreezeProfileTrailLine', () => {
       garbageCollectionInMilliseconds: 1200,
       longestFreezeInMilliseconds: 5000,
       profileFilePath: '/tmp/freeze-profile.cpuprofile',
-      profilerOverheadInMilliseconds: 42.3,
+      profilerOwnTimeInMilliseconds: 42.3,
+      profilerWaitInMilliseconds: 1500,
       segmentDurationInMilliseconds: 10_000,
       shares: [
         { garbageCollectionInMilliseconds: 1200, heaviestStack: SHARE.heaviestStack, ownTimeInMilliseconds: 6200, source: 'Vault Caretaker (vault-caretaker)' },
         { garbageCollectionInMilliseconds: 0, heaviestStack: [], ownTimeInMilliseconds: 600, source: 'Obsidian' }
       ],
-      time: '2026-12-14T16:00:00.000Z'
+      time: '2026-12-14T16:00:00.000Z',
+      unrecordedGapInMilliseconds: 0.4
     });
   });
 });

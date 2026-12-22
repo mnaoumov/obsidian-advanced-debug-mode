@@ -22,7 +22,10 @@ import {
   vi
 } from 'vitest';
 
-import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
+import type {
+  DebuggerCommand,
+  RendererDebugger
+} from '../diagnostics/renderer-debugger.ts';
 import type { PluginSettings } from '../settings/plugin-settings.ts';
 import type { CpuProfileWriter } from './cpu-profile-component.ts';
 import type { CpuProfile } from './cpu-profile.ts';
@@ -98,6 +101,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const layoutReadyCallbacks: (() => void)[] = [];
 
   let isAttached = false;
+  const sendCommand = vi.fn((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: options.profile ?? PROFILE } : {}));
   const rendererDebugger = {
     attach: (): void => {
       isAttached = true;
@@ -106,7 +110,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
       isAttached = false;
     },
     isAttached: (): boolean => isAttached,
-    sendCommand: vi.fn((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: options.profile ?? PROFILE } : {}))
+    isDevToolsOpen: (): boolean => false,
+    sendCommand,
+    sendCommandsForJson: async (commands: readonly DebuggerCommand[]): Promise<string> => JSON.stringify(await Promise.all(commands.map(({ method }) => sendCommand(method))))
   };
 
   const hide = vi.fn<() => void>();

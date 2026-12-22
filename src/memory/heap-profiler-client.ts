@@ -49,7 +49,8 @@ export class DebuggerHeapProfilerClient implements HeapProfilerClient {
 
   public async stopSampling(): Promise<SamplingHeapProfile> {
     try {
-      const result = await this.electronDebugger.sendCommand('HeapProfiler.stopSampling') as StopSamplingResult;
+      // As JSON: a profile read through `@electron/remote`'s proxies costs a blocking round trip per property.
+      const [result] = JSON.parse(await this.electronDebugger.sendCommandsForJson([{ method: 'HeapProfiler.stopSampling' }])) as [StopSamplingResult];
       return result.profile;
     } finally {
       this.releaseAttachment?.();

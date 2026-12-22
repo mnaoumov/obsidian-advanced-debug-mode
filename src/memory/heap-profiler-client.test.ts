@@ -8,6 +8,8 @@ import {
   vi
 } from 'vitest';
 
+import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
+
 import {
   createHeapProfilerClient,
   DebuggerHeapProfilerClient
@@ -15,7 +17,7 @@ import {
 
 const PROFILE = { head: { callFrame: { functionName: '(root)', url: '' }, children: [], selfSize: 0 } };
 
-interface MockDebugger {
+interface MockDebugger extends RendererDebugger {
   readonly attach: Mock<() => void>;
   readonly detach: Mock<() => void>;
   readonly isAttached: Mock<() => boolean>;
@@ -24,6 +26,7 @@ interface MockDebugger {
 
 function createDebugger(isAttachedAtStart: boolean): MockDebugger {
   let isAttached = isAttachedAtStart;
+  const sendCommand = vi.fn<(method: string, commandParams?: object) => Promise<unknown>>((method) => Promise.resolve(method === 'HeapProfiler.stopSampling' ? { profile: PROFILE } : {}));
   return {
     attach: vi.fn<() => void>(() => {
       isAttached = true;
@@ -32,7 +35,9 @@ function createDebugger(isAttachedAtStart: boolean): MockDebugger {
       isAttached = false;
     }),
     isAttached: vi.fn<() => boolean>(() => isAttached),
-    sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>((method) => Promise.resolve(method === 'HeapProfiler.stopSampling' ? { profile: PROFILE } : {}))
+    isDevToolsOpen: () => false,
+    sendCommand,
+    sendCommandsForJson: async (commands) => JSON.stringify(await Promise.all(commands.map(({ method, params }) => params ? sendCommand(method, params) : sendCommand(method))))
   };
 }
 
@@ -50,7 +55,7 @@ describe('DebuggerHeapProfilerClient', () => {
       samplingInterval: 32_768
     });
 
-    expect(await client.stopSampling()).toBe(PROFILE);
+    expect(await client.stopSampling()).toEqual(PROFILE);
     expect(electronDebugger.detach).toHaveBeenCalledOnce();
   });
 

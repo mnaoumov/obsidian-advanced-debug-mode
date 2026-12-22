@@ -78,9 +78,11 @@ function createProfileRecord(timestamp: number, blockedTimeInMilliseconds: numbe
       garbageCollectionInMilliseconds: 0,
       shares: [{ culprit: LINTER, garbageCollectionInMilliseconds: 0, heaviestStack: ['walk app://x/F:/Vault/Secret.js:1'], ownTimeInMilliseconds: blockedTimeInMilliseconds }]
     },
-    overheadInMilliseconds: 10,
+    ownTimeInMilliseconds: 10,
     profileFilePath: 'C:/Temp/Secret/freeze-profile.cpuprofile',
-    timestamp
+    timestamp,
+    unrecordedGapInMilliseconds: 0,
+    waitInMilliseconds: 0
   };
 }
 

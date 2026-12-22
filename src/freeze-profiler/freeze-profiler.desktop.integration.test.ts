@@ -41,10 +41,12 @@ interface ProfileTrailLine {
   readonly blockedTimeInMilliseconds: number;
   readonly entryType: string;
   readonly garbageCollectionInMilliseconds: number;
-  readonly profilerOverheadInMilliseconds: number;
+  readonly profilerOwnTimeInMilliseconds: number;
+  readonly profilerWaitInMilliseconds: number;
   readonly segmentDurationInMilliseconds: number;
   readonly shares: readonly ProfileShare[];
   readonly time: string;
+  readonly unrecordedGapInMilliseconds: number;
 }
 
 const PROBE_ID = 'advanced-debug-mode-freeze-profiler-probe';
@@ -131,7 +133,8 @@ function readProfileLines(): ProfileTrailLine[] {
 
 // What only the real renderer can show: that the rolling profile runs over the window's own debugger, that Chromium
 // marks idle time so freezes stand apart, that a plugin blocking in many short pieces is named in the trail and in a
-// notice, that an allocating plugin shows garbage collection, that an idle vault gives no notice, and what it costs.
+// notice, that an allocating plugin shows garbage collection, that a large heap does not make a segment expensive, that
+// an idle vault gives no notice, and what it costs.
 describe('Freeze profiler', () => {
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), 'adm-freeze-profiler-it-'));
@@ -232,6 +235,25 @@ describe('Freeze profiler', () => {
       until: () => readProfileLines().some((line) => Date.parse(line.time) >= recordedAt - 1000 && line.shares[0]?.source === `${PROBE_NAME} (${PROBE_ID})`)
     });
     expect(readProfileLines().length).toBeGreaterThan(0);
+  });
+
+  it('should hand segments over cheaply and leave no gap between them on a large heap', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+    // About 300 MB of small objects: without the keep-alive profile each start of a segment blocks for most of a second.
+    await installProbe(
+      'this.kept = []; for (let i = 0; i < 4000000; i++) { this.kept.push({ index: i, nested: { text: String(i) } }); } this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 300; while (performance.now() < end) {} }, 400));'
+    );
+    await enableAdvancedDebugMode({ memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
+
+    await pollInObsidian({
+      poll: () => document.title,
+      timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS * 2,
+      until: () => readProfileLines().length >= 4
+    });
+    // The first segment also paid for the first start. Of the rest the best one counts: another process can slow any of them.
+    const lines = readProfileLines().slice(1);
+    console.warn(lines.map((line) => `own ${String(line.profilerOwnTimeInMilliseconds)} ms, waited ${String(line.profilerWaitInMilliseconds)} ms, gap ${String(line.unrecordedGapInMilliseconds)} ms`).join('\n'));
+    expect(Math.min(...lines.map((line) => line.profilerOwnTimeInMilliseconds))).toBeLessThan(150);
+    expect(Math.min(...lines.map((line) => line.unrecordedGapInMilliseconds))).toBeLessThan(50);
   });
 
   it('should give no notice in an idle vault, and cost little', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {

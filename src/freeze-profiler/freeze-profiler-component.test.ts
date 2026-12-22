@@ -24,7 +24,10 @@ import {
 } from 'vitest';
 
 import type { CpuProfile } from '../cpu-profile/cpu-profile.ts';
-import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
+import type {
+  DebuggerCommand,
+  RendererDebugger
+} from '../diagnostics/renderer-debugger.ts';
 import type { PluginSettings } from '../settings/plugin-settings.ts';
 import type { FreezeProfileWriter } from './freeze-profiler-component.ts';
 
@@ -89,6 +92,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   // The profile each `Profiler.stop` hands over, in order; idle once they run out.
   const profiles: CpuProfile[] = [];
   let isAttached = false;
+  const sendCommand = vi.fn((method: string) => Promise.resolve(getCommandResult(method, profiles)));
   const rendererDebugger = {
     attach: (): void => {
       isAttached = true;
@@ -97,7 +101,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
       isAttached = false;
     },
     isAttached: (): boolean => isAttached,
-    sendCommand: vi.fn((method: string) => Promise.resolve(method === 'Profiler.stop' ? { profile: profiles.shift() ?? IDLE_PROFILE } : {}))
+    isDevToolsOpen: (): boolean => false,
+    sendCommand,
+    sendCommandsForJson: async (commands: readonly DebuggerCommand[]): Promise<string> => JSON.stringify(await Promise.all(commands.map(({ method }) => sendCommand(method))))
   };
 
   const showNotice = vi.fn(() => ({ hide: vi.fn() }));
@@ -124,6 +130,20 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
 
   return { appendedLines, component, profiles, rendererDebugger, showNotice, write, writeClipboard };
+}
+
+function getCommandResult(method: string, profiles: CpuProfile[]): unknown {
+  switch (method) {
+    case 'Profiler.stop': {
+      return { profile: profiles.shift() ?? IDLE_PROFILE };
+    }
+    case 'Runtime.evaluate': {
+      return { result: { value: 0 } };
+    }
+    default: {
+      return {};
+    }
+  }
 }
 
 function getNoticeFragment(showNotice: Mock): DocumentFragment {
@@ -168,8 +188,13 @@ describe('FreezeProfilerComponent', () => {
     // An idle segment adds nothing but its cost.
     await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(appendedLines).toHaveLength(1);
-    expect(component.getOverhead().segmentCount).toBe(2);
-    expect(component.getOverhead().recordedInMilliseconds).toBe(2000);
+    expect(component.getOverhead()).toEqual({
+      ownTimeInMilliseconds: 0,
+      recordedInMilliseconds: 2000,
+      segmentCount: 2,
+      unrecordedInMilliseconds: 0,
+      waitInMilliseconds: 0
+    });
 
     // Within the save interval and the cooldown: neither saved nor noticed again.
     await vi.advanceTimersByTimeAsync(SEGMENT);

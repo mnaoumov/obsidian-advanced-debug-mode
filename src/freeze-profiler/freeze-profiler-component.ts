@@ -41,9 +41,14 @@ export interface FreezeProfilerHost {
  * The profiler's own cost so far.
  */
 export interface FreezeProfilerOverhead {
-  readonly overheadInMilliseconds: number;
+  // The time the window spent on the profiler's own work, without the sampling.
+  readonly ownTimeInMilliseconds: number;
   readonly recordedInMilliseconds: number;
   readonly segmentCount: number;
+  // The time between segments, which none of them holds.
+  readonly unrecordedInMilliseconds: number;
+  // The time the profiler waited for the window to finish other code. It costs nothing.
+  readonly waitInMilliseconds: number;
 }
 
 /**
@@ -99,7 +104,14 @@ export class FreezeProfilerComponent extends ComponentEx {
   private lastSaveTimestamp = -Infinity;
   private readonly noticeCooldown: NoticeCooldown;
   private readonly now: () => number;
-  private overhead: FreezeProfilerOverhead = { overheadInMilliseconds: 0, recordedInMilliseconds: 0, segmentCount: 0 };
+  private overhead: FreezeProfilerOverhead = {
+    ownTimeInMilliseconds: 0,
+    recordedInMilliseconds: 0,
+    segmentCount: 0,
+    unrecordedInMilliseconds: 0,
+    waitInMilliseconds: 0
+  };
+
   private readonly performanceNow: () => number;
   private readonly pluginId: string;
   private readonly pluginNoticeComponent: PluginNoticeComponent;
@@ -262,11 +274,13 @@ export class FreezeProfilerComponent extends ComponentEx {
       profileFilePath = this.save(segment);
     }
 
-    const overheadInMilliseconds = segment.transferInMilliseconds + this.performanceNow() - startedAt;
+    const ownTimeInMilliseconds = segment.ownTimeInMilliseconds + this.performanceNow() - startedAt;
     this.overhead = {
-      overheadInMilliseconds: this.overhead.overheadInMilliseconds + overheadInMilliseconds,
+      ownTimeInMilliseconds: this.overhead.ownTimeInMilliseconds + ownTimeInMilliseconds,
       recordedInMilliseconds: this.overhead.recordedInMilliseconds + analysis.durationInMilliseconds,
-      segmentCount: this.overhead.segmentCount + 1
+      segmentCount: this.overhead.segmentCount + 1,
+      unrecordedInMilliseconds: this.overhead.unrecordedInMilliseconds + segment.unrecordedGapInMilliseconds,
+      waitInMilliseconds: this.overhead.waitInMilliseconds + segment.waitInMilliseconds
     };
 
     if (analysis.freezes.length === 0) {
@@ -276,9 +290,11 @@ export class FreezeProfilerComponent extends ComponentEx {
     const record: FreezeProfileRecord = {
       activity: this.host.getActivity(),
       analysis,
-      overheadInMilliseconds,
+      ownTimeInMilliseconds,
       profileFilePath,
-      timestamp: segment.timestamp
+      timestamp: segment.timestamp,
+      unrecordedGapInMilliseconds: segment.unrecordedGapInMilliseconds,
+      waitInMilliseconds: segment.waitInMilliseconds
     };
     this.records.push(record);
     if (this.records.length > RECORD_CAPACITY) {

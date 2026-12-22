@@ -46,7 +46,8 @@ export async function recordCpuProfile(params: RecordCpuProfileParams): Promise<
       onStarted?.();
       // An abort only ends the wait early, so the profile recorded up to then is still returned.
       await waitOrAbort(durationInMilliseconds, signal);
-      const result = await cdp.sendCommand('Profiler.stop') as ProfilerStopResult;
+      // As JSON: a profile read through `@electron/remote`'s proxies costs a blocking round trip per property.
+      const [result] = JSON.parse(await cdp.sendCommandsForJson([{ method: 'Profiler.stop' }])) as [ProfilerStopResult];
       return result.profile;
     } finally {
       releaseAttachment();
