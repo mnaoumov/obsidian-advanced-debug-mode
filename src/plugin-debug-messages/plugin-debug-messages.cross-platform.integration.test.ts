@@ -31,32 +31,50 @@ describe('Toggle debug messages for a plugin', () => {
     const result = await evalInObsidian({
       async callback({ app, lib }): Promise<ToggleResult> {
         const PLUGIN_ID = 'advanced-debug-mode';
-        const PROMPT_INPUT_SELECTOR = '.prompt .prompt-input';
+        const PICKER_SELECTOR = '.modal-container.select-item-modal';
+        const QUERY = `(${PLUGIN_ID})`;
         const originalNamespaces = window.DEBUG.get();
 
+        // Every query is scoped to the picker this pick opened. A document-wide `.prompt` query also matches any other
+        // prompt still in the DOM, such as one a previous pick or suite left closing, and the first match is the oldest,
+        // so the query could go into that one while the new picker kept listing every plugin.
+        function findOpenedPickerEl(existingPickerEls: ReadonlySet<Element>): Element | null {
+          return [...document.querySelectorAll(PICKER_SELECTOR)].find((el) => !existingPickerEls.has(el) && !el.hasClass('is-closing')) ?? null;
+        }
+
         async function pick(): Promise<string[]> {
+          const existingPickerEls = new Set(document.querySelectorAll(PICKER_SELECTOR));
           app.commands.executeCommandById(`${PLUGIN_ID}:toggle-plugin-debug-messages`);
           await lib.waitUntil({
             message: 'the plugin picker to open',
-            predicate: () => document.querySelector(PROMPT_INPUT_SELECTOR) !== null
+            predicate: () => findOpenedPickerEl(existingPickerEls)?.querySelector('.prompt-input') instanceof HTMLInputElement
           });
-          const inputEl = document.querySelector<HTMLInputElement>(PROMPT_INPUT_SELECTOR);
-          if (!inputEl) {
+          const pickerEl = findOpenedPickerEl(existingPickerEls);
+          const inputEl = pickerEl?.querySelector<HTMLInputElement>('.prompt-input');
+          if (!pickerEl || !inputEl) {
             throw new Error('The plugin picker has no input.');
           }
 
           inputEl.focus();
-          inputEl.value = `(${PLUGIN_ID})`;
-          inputEl.dispatchEvent(new Event('input'));
           await lib.waitUntil({
             message: 'the picker to narrow to one plugin',
-            predicate: () => document.querySelectorAll('.prompt .suggestion-item').length === 1
+            predicate: () => {
+              if (pickerEl.querySelectorAll('.suggestion-item').length === 1) {
+                return true;
+              }
+
+              // Obsidian filters from the input's own `input` handler, synchronously. Typing again on each poll
+              // recovers from anything that rendered the full list over the query, such as a late re-render.
+              inputEl.value = QUERY;
+              inputEl.dispatchEvent(new Event('input'));
+              return pickerEl.querySelectorAll('.suggestion-item').length === 1;
+            }
           });
-          const itemTexts = [...document.querySelectorAll('.prompt .suggestion-item')].map((el) => el.textContent);
+          const itemTexts = [...pickerEl.querySelectorAll('.suggestion-item')].map((el) => el.textContent);
           await lib.pressKey({ key: 'Enter' });
           await lib.waitUntil({
             message: 'the plugin picker to close',
-            predicate: () => document.querySelector(PROMPT_INPUT_SELECTOR) === null
+            predicate: () => !pickerEl.isConnected || pickerEl.hasClass('is-closing')
           });
           return itemTexts;
         }
