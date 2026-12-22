@@ -12,6 +12,7 @@
     "bavail",
     "chobitsu",
     "cpuprofile",
+    "domutils",
     "dprint",
     "edgedriver",
     "esbuild",
