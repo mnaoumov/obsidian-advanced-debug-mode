@@ -37,9 +37,19 @@ const RECORD: FreezeProfileRecord = {
     garbageCollectionInMilliseconds: 0,
     shares: [{ culprit: PLUGIN, garbageCollectionInMilliseconds: 0, heaviestStack: ['block plugin:blocky', 'tick app.js:1'], ownTimeInMilliseconds: 2000 }]
   },
-  overheadInMilliseconds: 40,
+  ownTimeInMilliseconds: 40,
   profileFilePath: '/tmp/freeze-profile.cpuprofile',
-  timestamp: Date.UTC(2026, 11, 14, 16, 0, 0)
+  timestamp: Date.UTC(2026, 11, 14, 16, 0, 0),
+  unrecordedGapInMilliseconds: 0,
+  waitInMilliseconds: 0
+};
+
+const NO_OVERHEAD: FreezeProfilerOverhead = {
+  ownTimeInMilliseconds: 0,
+  recordedInMilliseconds: 0,
+  segmentCount: 0,
+  unrecordedInMilliseconds: 0,
+  waitInMilliseconds: 0
 };
 
 interface OpenedModal {
@@ -53,7 +63,7 @@ function openModal(params: OpenModalParams = {}): OpenedModal {
     app: new App(),
     freezeProfilerComponent: castTo<FreezeProfilerComponent>({
       copyReport,
-      getOverhead: () => params.overhead ?? { overheadInMilliseconds: 0, recordedInMilliseconds: 0, segmentCount: 0 },
+      getOverhead: () => params.overhead ?? NO_OVERHEAD,
       getPluginName: (pluginId: string) => pluginId === 'blocky' ? 'Blocky' : null,
       getRecords: () => params.records ?? [],
       getTotals: () => params.totals ?? { blockedTimeInMilliseconds: 0, culprits: [] },
@@ -75,7 +85,7 @@ describe('FreezeProfileModal', () => {
 
   it('should list the totals, the cost and each segment with its stacks', () => {
     const { copyReport, modal } = openModal({
-      overhead: { overheadInMilliseconds: 80, recordedInMilliseconds: 20_000, segmentCount: 2 },
+      overhead: { ownTimeInMilliseconds: 80, recordedInMilliseconds: 20_000, segmentCount: 2, unrecordedInMilliseconds: 1.2, waitInMilliseconds: 3400 },
       records: [RECORD, { ...RECORD, activity: '', profileFilePath: null }],
       totals: { blockedTimeInMilliseconds: 4000, culprits: [{ culprit: PLUGIN, timeInMilliseconds: 4000 }] }
     });
@@ -84,6 +94,7 @@ describe('FreezeProfileModal', () => {
     expect(text).toContain('Blocked for 4.0 of the last 60 s.');
     expect(text).toContain('Blocky (blocky): 4.0 s');
     expect(text).toContain('The profiler\'s own cost: 80 ms over 2 segment(s) of 20 s, 0.40% of the time');
+    expect(text).toContain('waited 3.4 s for the window to finish other code, which costs nothing. Not recorded between segments: 1 ms.');
     expect(modal.contentEl.querySelectorAll('h4')).toHaveLength(2);
     expect(modal.contentEl.querySelector('summary')?.textContent).toBe('Blocky (blocky) 2 s, 100%');
     expect(modal.contentEl.querySelector('pre')?.textContent).toBe('at block plugin:blocky\nat tick app.js:1');

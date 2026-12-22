@@ -59,9 +59,12 @@ export class FreezeProfileModal extends Modal {
     });
 
     const overhead = component.getOverhead();
-    const overheadShare = overhead.recordedInMilliseconds > 0 ? overhead.overheadInMilliseconds / overhead.recordedInMilliseconds * PERCENT : 0;
+    const overheadShare = overhead.recordedInMilliseconds > 0 ? overhead.ownTimeInMilliseconds / overhead.recordedInMilliseconds * PERCENT : 0;
     contentEl.createEl('p', {
-      text: `The profiler's own cost: ${overhead.overheadInMilliseconds.toFixed(0)} ms over ${String(overhead.segmentCount)} segment(s) of ${(overhead.recordedInMilliseconds / MILLISECONDS_IN_SECOND).toFixed(0)} s, ${overheadShare.toFixed(OVERHEAD_SHARE_DIGITS)}% of the time, plus the sampling itself.`
+      text: `The profiler's own cost: ${overhead.ownTimeInMilliseconds.toFixed(0)} ms over ${String(overhead.segmentCount)} segment(s) of ${(overhead.recordedInMilliseconds / MILLISECONDS_IN_SECOND).toFixed(0)} s, ${overheadShare.toFixed(OVERHEAD_SHARE_DIGITS)}% of the time, plus the sampling itself.`
+    });
+    contentEl.createEl('p', {
+      text: `It also waited ${(overhead.waitInMilliseconds / MILLISECONDS_IN_SECOND).toFixed(1)} s for the window to finish other code, which costs nothing. Not recorded between segments: ${overhead.unrecordedInMilliseconds.toFixed(0)} ms.`
     });
 
     const buttons = contentEl.createDiv();

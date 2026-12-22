@@ -72,7 +72,9 @@ function createDebugger(sendCommand?: (method: string) => Promise<unknown>): Moc
       isAttached = false;
     }),
     isAttached: () => isAttached,
-    sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>(sendCommand ?? ((): Promise<unknown> => Promise.resolve({})))
+    isDevToolsOpen: () => false,
+    sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>(sendCommand ?? ((): Promise<unknown> => Promise.resolve({}))),
+    sendCommandsForJson: () => Promise.resolve('[]')
   };
 }
 

@@ -1,12 +1,24 @@
 // Records this window's renderer all the time, in short segments: `Profiler.stop` hands over what was recorded since
 // the last start, and `Profiler.start` begins the next segment at once. A segment that spans a freeze simply ends late,
 // because its timer cannot fire while the renderer is blocked, so a freeze is never cut in two by the rotation.
+//
+// Three things keep it cheap and whole, each measured in the desktop app:
+// - The stop and the next start are sent together, so the renderer runs them one after the other. Waiting for the stop's
+//   result first left whatever ran in between unrecorded.
+// - A second profile, the keep-alive, runs across the segments. V8 blocks the renderer when a profile starts and none is
+//   running, for longer the larger the heap is (0.7 to 1.0 s at 390 MB). With another one running, a start takes under
+//   1 ms. The protocol gives a session one `Profiler.start`, so the keep-alive is a `console.profile`.
+// - Clock readings on both sides of the commands tell the time the renderer spent on them from the time they waited for
+//   a busy renderer.
 
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
 
 import type { CpuProfile } from '../cpu-profile/cpu-profile.ts';
-import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
+import type {
+  DebuggerCommand,
+  RendererDebugger
+} from '../diagnostics/renderer-debugger.ts';
 
 import { registerBackgroundProfiler } from '../diagnostics/profiler-lease.ts';
 import { acquireDebuggerAttachment } from '../diagnostics/renderer-debugger.ts';
@@ -15,14 +27,38 @@ import { acquireDebuggerAttachment } from '../diagnostics/renderer-debugger.ts';
  * One segment of the rolling profile.
  */
 export interface ProfileSegment {
+  // The time the renderer spent on starting, stopping and handing over the segment: the profiler's own cost, without the
+  // sampling.
+  readonly ownTimeInMilliseconds: number;
   readonly profile: CpuProfile;
   // When the segment started, in milliseconds since the epoch.
   readonly timestamp: number;
-  // How long `Profiler.stop` took to hand the segment over, part of the profiler's own cost.
-  readonly transferInMilliseconds: number;
+  // The time between the end of the previous segment and the start of this one, which no segment holds; 0 for the first.
+  readonly unrecordedGapInMilliseconds: number;
+  // How long the commands and their results waited while the renderer ran other code. It costs nothing.
+  readonly waitInMilliseconds: number;
 }
 
-const HALF = 2;
+interface ClockResult {
+  readonly result: ClockValue;
+}
+
+interface ClockValue {
+  readonly value: number;
+}
+
+interface CommandBatch {
+  // The reading right before the batch's last command.
+  readonly lastCommandClock: number;
+  readonly ownTimeInMilliseconds: number;
+  readonly results: readonly unknown[];
+  readonly waitInMilliseconds: number;
+}
+
+interface KeepAlive {
+  readonly startedAt: number;
+  readonly title: string;
+}
 
 interface ProfilerStopResult {
   readonly profile: CpuProfile;
@@ -40,16 +76,35 @@ interface RollingCpuProfilerConstructorParams {
   readonly segmentDurationInMilliseconds: number;
 }
 
+// Always the same text, so V8 finds it in its compilation cache instead of adding a script each time.
+const CLOCK_COMMAND = createEvaluateCommand('performance.now()');
+// Two names in turn, for the same reason.
+const KEEP_ALIVE_TITLES = ['Advanced Debug Mode: freeze profiler', 'Advanced Debug Mode: freeze profiler (2)'] as const;
+// The keep-alive collects samples nobody reads, so it is replaced now and then.
+const KEEP_ALIVE_RENEWAL_IN_MILLISECONDS = 300_000;
+// It cannot be replaced while DevTools is open; past this age it is ended all the same, to bound its memory.
+const KEEP_ALIVE_MAX_AGE_IN_MILLISECONDS = 3_600_000;
+// Without a keep-alive each start is expensive, so segments grow until the starts take at most this share of the time.
+const MAX_OWN_TIME_SHARE = 0.02;
+const MAX_SEGMENT_DURATION_IN_MILLISECONDS = 60_000;
+const MICROSECONDS_PER_MILLISECOND = 1000;
+
 export class RollingCpuProfiler {
   private readonly cdp: RendererDebugger;
   private isPaused = false;
   private isRunning = false;
   private isSegmentRecording = false;
+  private keepAlive: KeepAlive | null = null;
   private readonly now: () => number;
   private readonly onError: (error: unknown) => void;
   private readonly onSegment: (segment: ProfileSegment) => void;
   private operation: Promise<void> = noopAsync();
+  // What the start of the first segment cost, charged to that segment when it ends.
+  private pendingOwnTimeInMilliseconds = 0;
+  private pendingWaitInMilliseconds = 0;
   private readonly performanceNow: () => number;
+  // On the profile's own clock, in microseconds.
+  private previousEndTime: null | number = null;
   private releaseAttachment: (() => void) | null = null;
   private readonly samplingIntervalInMicroseconds: number;
   private readonly segmentDurationInMilliseconds: number;
@@ -73,7 +128,7 @@ export class RollingCpuProfiler {
   public async pause(): Promise<void> {
     this.isPaused = true;
     this.clearTimer();
-    await this.enqueue(() => this.stopSegment());
+    await this.enqueue(() => this.endRecording());
   }
 
   /**
@@ -85,6 +140,7 @@ export class RollingCpuProfiler {
     }
 
     this.isRunning = true;
+    this.previousEndTime = null;
     this.releaseAttachment = acquireDebuggerAttachment(this.cdp);
     this.unregisterBackground = registerBackgroundProfiler(this.cdp, {
       pause: () => this.pause(),
@@ -92,10 +148,7 @@ export class RollingCpuProfiler {
         this.resume();
       }
     });
-    await this.enqueue(async () => {
-      await this.cdp.sendCommand('Profiler.enable');
-      await this.startSegment();
-    });
+    await this.enqueue(() => this.beginRecording());
   }
 
   /**
@@ -108,11 +161,32 @@ export class RollingCpuProfiler {
 
     this.isRunning = false;
     this.clearTimer();
-    await this.enqueue(() => this.stopSegment());
+    await this.enqueue(() => this.endRecording());
     this.unregisterBackground?.();
     this.unregisterBackground = null;
     this.releaseAttachment?.();
     this.releaseAttachment = null;
+  }
+
+  private async beginRecording(): Promise<void> {
+    // Every start is queued after a stop, so only a stop or a pause queued in between can make it moot.
+    if (!this.isRunning || this.isPaused) {
+      return;
+    }
+
+    const batch = await this.sendBatch([
+      // Ends what a recording that was cut off, by a reload of the window for example, left running in this session:
+      // the interval cannot be set while a profile runs.
+      { method: 'Profiler.disable' },
+      { method: 'Profiler.enable' },
+      // Set before every start: a recording made by hand in between sets its own interval on the same session.
+      { method: 'Profiler.setSamplingInterval', params: { interval: this.samplingIntervalInMicroseconds } },
+      ...this.updateKeepAlive(),
+      { method: 'Profiler.start' }
+    ]);
+    this.pendingOwnTimeInMilliseconds = batch.ownTimeInMilliseconds;
+    this.pendingWaitInMilliseconds = batch.waitInMilliseconds;
+    this.onSegmentStarted(batch);
   }
 
   private clearTimer(): void {
@@ -122,6 +196,20 @@ export class RollingCpuProfiler {
 
     window.clearTimeout(this.timeoutId);
     this.timeoutId = null;
+  }
+
+  private async endRecording(): Promise<void> {
+    if (!this.isSegmentRecording) {
+      return;
+    }
+
+    // A rotation that was running when the stop came has scheduled the next one.
+    this.clearTimer();
+    this.isSegmentRecording = false;
+    this.keepAlive = null;
+    // The disable ends the keep-alive in this session alone, and throws its samples away.
+    const batch = await this.sendBatch([{ method: 'Profiler.stop' }, { method: 'Profiler.disable' }]);
+    this.handOver(batch, 0, this.segmentTimestamp);
   }
 
   // Runs one debugger operation after the previous one, so a rotation, a pause and a stop never interleave.
@@ -140,6 +228,7 @@ export class RollingCpuProfiler {
     this.isRunning = false;
     this.clearTimer();
     this.isSegmentRecording = false;
+    this.keepAlive = null;
     this.unregisterBackground?.();
     this.unregisterBackground = null;
     this.releaseAttachment?.();
@@ -147,51 +236,111 @@ export class RollingCpuProfiler {
     this.onError(error);
   }
 
+  private handOver(batch: CommandBatch, stopIndex: number, timestamp: number): void {
+    const { profile } = batch.results[stopIndex] as ProfilerStopResult;
+    const unrecordedGapInMilliseconds = this.previousEndTime === null ? 0 : Math.max(0, profile.startTime - this.previousEndTime) / MICROSECONDS_PER_MILLISECOND;
+    this.previousEndTime = profile.endTime;
+    const ownTimeInMilliseconds = this.pendingOwnTimeInMilliseconds + batch.ownTimeInMilliseconds;
+    const waitInMilliseconds = this.pendingWaitInMilliseconds + batch.waitInMilliseconds;
+    this.pendingOwnTimeInMilliseconds = 0;
+    this.pendingWaitInMilliseconds = 0;
+    this.onSegment({ ownTimeInMilliseconds, profile, timestamp, unrecordedGapInMilliseconds, waitInMilliseconds });
+  }
+
+  private onSegmentStarted(batch: CommandBatch): void {
+    this.segmentTimestamp = Math.round(this.now() - (this.performanceNow() - batch.lastCommandClock));
+    this.isSegmentRecording = true;
+    this.scheduleRotation(batch.ownTimeInMilliseconds);
+  }
+
   // Called only by a recording made by hand, after its `pause`. A profiler stopped meanwhile is unregistered, so it is
-  // not resumed, and `startSegment` starts nothing for one that is not running anyway.
+  // not resumed, and `beginRecording` starts nothing for one that is not running anyway.
   private resume(): void {
     this.isPaused = false;
-    invokeAsyncSafely(() => this.enqueue(() => this.startSegment()));
+    invokeAsyncSafely(() => this.enqueue(() => this.beginRecording()));
   }
 
   private async rotate(): Promise<void> {
-    await this.stopSegment();
-    await this.startSegment();
+    if (!this.isRunning || this.isPaused) {
+      await this.endRecording();
+      return;
+    }
+
+    // Before the stop: a keep-alive begun while the segment still records costs nothing.
+    const keepAliveCommands = this.updateKeepAlive();
+    const timestamp = this.segmentTimestamp;
+    const batch = await this.sendBatch([...keepAliveCommands, { method: 'Profiler.stop' }, { method: 'Profiler.start' }]);
+    // Before the hand-over, so its analysis is on the next segment's clock already.
+    this.onSegmentStarted(batch);
+    this.handOver(batch, keepAliveCommands.length, timestamp);
   }
 
-  private scheduleRotation(): void {
+  private scheduleRotation(ownTimeInMilliseconds: number): void {
     this.clearTimer();
+    const duration = this.keepAlive
+      ? this.segmentDurationInMilliseconds
+      : Math.min(Math.max(this.segmentDurationInMilliseconds, ownTimeInMilliseconds / MAX_OWN_TIME_SHARE), MAX_SEGMENT_DURATION_IN_MILLISECONDS);
     this.timeoutId = window.setTimeout(() => {
       this.timeoutId = null;
       invokeAsyncSafely(() => this.enqueue(() => this.rotate()));
-    }, this.segmentDurationInMilliseconds);
+    }, duration);
   }
 
-  private async startSegment(): Promise<void> {
-    // Every start is queued after a stop, so only a stop or a pause queued in between can make it moot.
-    if (!this.isRunning || this.isPaused) {
-      return;
+  // Sends the commands in one go between clock readings. The renderer runs them in order on its main thread, so the time
+  // between the first and the last reading is what they took, and the rest of the elapsed time is waiting.
+  private async sendBatch(commands: readonly DebuggerCommand[]): Promise<CommandBatch> {
+    const startedAt = this.performanceNow();
+    const resultsPromise = this.cdp.sendCommandsForJson([CLOCK_COMMAND, ...commands.slice(0, -1), CLOCK_COMMAND, ...commands.slice(-1), CLOCK_COMMAND]);
+    // `@electron/remote` sends synchronously, so the renderer is blocked up to here.
+    const sentAt = this.performanceNow();
+    const json = await resultsPromise;
+    const receivedAt = this.performanceNow();
+    const results = JSON.parse(json) as unknown[];
+    const parsedAt = this.performanceNow();
+
+    const lastClock = getClock(results.pop());
+    const lastResult = results.pop();
+    const lastCommandClock = getClock(results.pop());
+    const firstClock = getClock(results.shift());
+    const sendTime = sentAt - startedAt;
+    const commandTime = lastClock - firstClock;
+    return {
+      lastCommandClock,
+      ownTimeInMilliseconds: sendTime + commandTime + parsedAt - receivedAt,
+      results: [...results, lastResult],
+      waitInMilliseconds: Math.max(0, receivedAt - sentAt - commandTime)
+    };
+  }
+
+  // The commands that begin, replace or end the keep-alive, when one of them is due. It never begins while DevTools is
+  // open: every session with the profiler enabled gets a `console.profile`, so DevTools would report it to the user.
+  private updateKeepAlive(): DebuggerCommand[] {
+    const previous = this.keepAlive;
+    const age = previous ? this.now() - previous.startedAt : 0;
+    if (previous && age < KEEP_ALIVE_RENEWAL_IN_MILLISECONDS) {
+      return [];
     }
 
-    // Set before every start: a recording made by hand in between sets its own interval on the same session.
-    await this.cdp.sendCommand('Profiler.setSamplingInterval', { interval: this.samplingIntervalInMicroseconds });
-    const before = this.now();
-    await this.cdp.sendCommand('Profiler.start');
-    // The profile's own clock is not the wall clock; the middle of the start call is close enough for freezes of a
-    // tenth of a second and more.
-    this.segmentTimestamp = before + Math.round((this.now() - before) / HALF);
-    this.isSegmentRecording = true;
-    this.scheduleRotation();
-  }
-
-  private async stopSegment(): Promise<void> {
-    if (!this.isSegmentRecording) {
-      return;
+    const commands: DebuggerCommand[] = [];
+    if (!this.cdp.isDevToolsOpen()) {
+      const title = previous?.title === KEEP_ALIVE_TITLES[0] ? KEEP_ALIVE_TITLES[1] : KEEP_ALIVE_TITLES[0];
+      this.keepAlive = { startedAt: this.now(), title };
+      commands.push(createEvaluateCommand(`console.profile(${JSON.stringify(title)})`));
+    } else if (age >= KEEP_ALIVE_MAX_AGE_IN_MILLISECONDS) {
+      this.keepAlive = null;
     }
 
-    this.isSegmentRecording = false;
-    const before = this.performanceNow();
-    const result = await this.cdp.sendCommand('Profiler.stop') as ProfilerStopResult;
-    this.onSegment({ profile: result.profile, timestamp: this.segmentTimestamp, transferInMilliseconds: this.performanceNow() - before });
+    if (previous && this.keepAlive !== previous) {
+      commands.push(createEvaluateCommand(`console.profileEnd(${JSON.stringify(previous.title)})`));
+    }
+    return commands;
   }
+}
+
+function createEvaluateCommand(expression: string): DebuggerCommand {
+  return { method: 'Runtime.evaluate', params: { expression, returnByValue: true } };
+}
+
+function getClock(result: unknown): number {
+  return (result as ClockResult).result.value;
 }

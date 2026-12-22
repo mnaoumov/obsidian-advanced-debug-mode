@@ -27,7 +27,13 @@ For each culprit you get the stack it spent the most time in, with function name
 
 On desktop each segment that holds freezes is written to `freeze-trail.jsonl` at once, as an `"entryType":"cpu-profile"` line, so a freeze can be read from outside while the window is still blocked. At most one segment's profile every 5 minutes is also saved beside it as a `freeze-profile-<time>.cpuprofile`, which DevTools opens: **Performance**, **Load profile**. The `Show which plugins blocked the window` command opens the details.
 
-What it costs, measured in the desktop integration test (an idle test vault, 30 s each way, on a busy machine): between 0.3% and 2.5% of one CPU core more than with the profiler off. Handing a segment over and reading it takes tens of milliseconds when the machine is free. The details show the cost measured in your own vault.
+What it costs, measured in the desktop integration test:
+
+- **Sampling**: about 1% of one CPU core, in an idle test vault.
+- **Handing a segment over and reading it**: 3 to 4 ms every 10 seconds, with about 300 MB of extra objects in memory. Under 1 ms between two segments goes unrecorded.
+- **Starting**: up to about a second once, when the profiler starts, for longer the more memory Obsidian uses. While DevTools is open from the start, each segment pays this again, so segments grow up to a minute long to keep it near 2% of the time.
+
+The details show what it costs in your own vault. They keep two numbers apart: the profiler's own time, and the time it waited for the window to finish other code, which costs nothing. A line in the trail has both for its segment, as `profilerOwnTimeInMilliseconds` and `profilerWaitInMilliseconds`, and `unrecordedGapInMilliseconds`, the time before the segment that no segment holds.
 
 A recording you start with `Record CPU profile` ([11 CPU profile](<./11 CPU profile.md>)) pauses the freeze profiler while it runs; DevTools being open and the allocation sampler do not disturb it.
 

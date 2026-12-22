@@ -1,6 +1,7 @@
 import type { Mock } from 'vitest';
 
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { runInThisContext as nodeRunInThisContext } from 'node:vm';
 import {
   describe,
   expect,
@@ -18,6 +19,14 @@ import {
 interface MockDebugger extends RendererDebugger {
   readonly attach: Mock<(protocolVersion?: string) => void>;
   readonly detach: Mock<() => void>;
+  readonly sendCommand: Mock<(method: string, commandParams?: object) => Promise<unknown>>;
+}
+
+interface WindowHarness {
+  readonly electronDebugger: MockDebugger;
+  readonly isDevToolsOpened: Mock<() => boolean>;
+  readonly runInThisContext: Mock<(code: string) => unknown>;
+  readonly win: Window;
 }
 
 function createDebugger(isAttachedAtStart: boolean): MockDebugger {
@@ -30,8 +39,27 @@ function createDebugger(isAttachedAtStart: boolean): MockDebugger {
       isAttached = false;
     }),
     isAttached: () => isAttached,
-    sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>(() => Promise.resolve({}))
+    isDevToolsOpen: () => false,
+    sendCommand: vi.fn<(method: string, commandParams?: object) => Promise<unknown>>(() => Promise.resolve({})),
+    sendCommandsForJson: () => Promise.resolve('[]')
   };
+}
+
+function createWindow(): WindowHarness {
+  const electronDebugger = createDebugger(false);
+  electronDebugger.sendCommand.mockImplementation((method) => Promise.resolve({ method }));
+  const isDevToolsOpened = vi.fn<() => boolean>(() => false);
+  // The real source, evaluated as the main process would.
+  const runInThisContext = vi.fn<(code: string) => unknown>((code) => nodeRunInThisContext(code));
+  const win = castTo<Window>({
+    electron: {
+      remote: {
+        getCurrentWebContents: () => ({ debugger: electronDebugger, isDevToolsOpened }),
+        require: () => ({ runInThisContext })
+      }
+    }
+  });
+  return { electronDebugger, isDevToolsOpened, runInThisContext, win };
 }
 
 describe('acquireDebuggerAttachment', () => {
@@ -70,10 +98,59 @@ describe('acquireDebuggerAttachment', () => {
 });
 
 describe('getWindowDebugger', () => {
-  it('should read the debugger through electron.remote, or return null', () => {
-    const rendererDebugger = createDebugger(false);
-    expect(getWindowDebugger(castTo<Window>({ electron: { remote: { getCurrentWebContents: () => ({ debugger: rendererDebugger }) } } }))).toBe(rendererDebugger);
+  it('should return null where there is no debugger', () => {
     expect(getWindowDebugger(castTo<Window>({}))).toBeNull();
+    expect(getWindowDebugger(castTo<Window>({ electron: {} }))).toBeNull();
     expect(getWindowDebugger(castTo<Window>({ electron: { remote: { getCurrentWebContents: () => ({}) } } }))).toBeNull();
+  });
+
+  it('should give the same object for the same window, and pass the calls on', async () => {
+    const { electronDebugger, isDevToolsOpened, win } = createWindow();
+    const rendererDebugger = getWindowDebugger(win);
+    expect(getWindowDebugger(win)).toBe(rendererDebugger);
+
+    rendererDebugger?.attach('1.3');
+    expect(electronDebugger.attach).toHaveBeenCalledWith('1.3');
+    expect(rendererDebugger?.isAttached()).toBe(true);
+    rendererDebugger?.detach();
+    expect(electronDebugger.detach).toHaveBeenCalledOnce();
+
+    expect(rendererDebugger?.isDevToolsOpen()).toBe(false);
+    isDevToolsOpened.mockReturnValue(true);
+    expect(rendererDebugger?.isDevToolsOpen()).toBe(true);
+
+    await expect(rendererDebugger?.sendCommand('Debugger.enable', { a: 1 })).resolves.toEqual({ method: 'Debugger.enable' });
+    expect(electronDebugger.sendCommand).toHaveBeenCalledWith('Debugger.enable', { a: 1 });
+  });
+
+  it('should read DevTools as closed where the window cannot tell', () => {
+    const electronDebugger = createDebugger(false);
+    const win = castTo<Window>({ electron: { remote: { getCurrentWebContents: () => ({ debugger: electronDebugger }) } } });
+    expect(getWindowDebugger(win)?.isDevToolsOpen()).toBe(false);
+  });
+
+  it('should send several commands without waiting in between and get their results as JSON', async () => {
+    const { electronDebugger, runInThisContext, win } = createWindow();
+    const resolvers: (() => void)[] = [];
+    electronDebugger.sendCommand.mockImplementation((method) =>
+      new Promise((resolve) => {
+        resolvers.push(() => {
+          resolve({ method });
+        });
+      })
+    );
+    const rendererDebugger = getWindowDebugger(win);
+
+    const promise = rendererDebugger?.sendCommandsForJson([{ method: 'Profiler.stop' }, { method: 'Profiler.start', params: { a: 1 } }]);
+    expect(electronDebugger.sendCommand.mock.calls).toEqual([['Profiler.stop', undefined], ['Profiler.start', { a: 1 }]]);
+    for (const resolver of resolvers) {
+      resolver();
+    }
+    await expect(promise).resolves.toBe('[{"method":"Profiler.stop"},{"method":"Profiler.start"}]');
+
+    electronDebugger.sendCommand.mockRejectedValue(new Error('detached'));
+    await expect(rendererDebugger?.sendCommandsForJson([{ method: 'Profiler.stop' }])).rejects.toThrow('detached');
+    // The function is made in the main process once.
+    expect(runInThisContext).toHaveBeenCalledOnce();
   });
 });

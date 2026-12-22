@@ -37,12 +37,17 @@ export interface FreezeProfileRecord {
   // The last command and how long before the segment ended it ran.
   readonly activity: string;
   readonly analysis: FreezeSegmentAnalysis;
-  // The time the profiler itself spent on this segment: stopping it, moving it across, and analyzing it.
-  readonly overheadInMilliseconds: number;
+  // The time the window spent on the profiler's own work for this segment: starting, stopping, handing over, analyzing
+  // and saving it. The sampling is not in it.
+  readonly ownTimeInMilliseconds: number;
   // `null` when it was not saved, to spare the disk.
   readonly profileFilePath: null | string;
   // When the segment started, in milliseconds since the epoch.
   readonly timestamp: number;
+  // The time before this segment that no segment holds.
+  readonly unrecordedGapInMilliseconds: number;
+  // How long the profiler waited for the window to finish other code. It costs nothing.
+  readonly waitInMilliseconds: number;
 }
 
 type GetPluginName = (pluginId: string) => null | string;
@@ -245,7 +250,9 @@ export function formatFreezeProfileTrailLine(record: FreezeProfileRecord, getPlu
         heaviestStack: share.heaviestStack
       })),
       profileFilePath: record.profileFilePath,
-      profilerOverheadInMilliseconds: round(record.overheadInMilliseconds)
+      profilerOwnTimeInMilliseconds: round(record.ownTimeInMilliseconds),
+      profilerWaitInMilliseconds: round(record.waitInMilliseconds),
+      unrecordedGapInMilliseconds: round(record.unrecordedGapInMilliseconds)
       /* eslint-enable perfectionist/sort-objects -- The time leads, so the file reads as a log. */
     })
   }\n`;
