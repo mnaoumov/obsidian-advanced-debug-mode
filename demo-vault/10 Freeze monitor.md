@@ -67,6 +67,44 @@ caption: Turn the stall capture off
 await require('/demoSetup.ts').changeSettings(app, { shouldCaptureStalls: false, stallThresholdInSeconds: 30 });
 ```
 
+### Health file
+
+While **Capture stalls** is on, the same watchdog keeps `health.json` in the **Diagnostics folder** (`obsidian-advanced-debug-mode/<vault name>/health.json` under the system temp folder, unless you set another folder), for a script outside Obsidian that restarts it when it hangs. The main process writes it, every 5 seconds and at once when the window freezes or comes back, so it keeps moving while the window is frozen:
+
+```json
+{
+  "time": "2026-12-22T08:25:45.010Z",
+  "stuck": true,
+  "heartbeatAgeInMilliseconds": 34010,
+  "lastHeartbeat": "2026-12-22T08:25:11.000Z",
+  "stuckThresholdInMilliseconds": 30000,
+  "pausedInDebugger": false,
+  "stallFile": "stall-2026-12-22T08-25-41.010Z.json",
+  "heap": {
+    "heapLimitBytes": 4345298944,
+    "time": "2026-12-22T08:25:11.000Z",
+    "totalHeapBytes": 1610612736,
+    "usedHeapBytes": 1395864371,
+    "usedPercent": 32.1
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `time` | When the file was written. Older than about 15 seconds means nobody is writing it: Obsidian has closed or crashed, so ignore the rest. |
+| `stuck` | `true` once the window has sent no heartbeat for the **Stall threshold**, 30 seconds by default. |
+| `heartbeatAgeInMilliseconds`, `lastHeartbeat` | How long ago the last heartbeat came, and when. The window sends one every second. |
+| `stuckThresholdInMilliseconds` | The threshold `stuck` is judged by. |
+| `pausedInDebugger` | `true` while the window is paused on a breakpoint. `stuck` stays `false` then. |
+| `stallFile` | The newest `stall-<time>.json` of the current freeze, in the same folder, with the call stack that was running, or `null`. |
+| `heap` | The heap at the last heartbeat: `time`, `usedHeapBytes`, `totalHeapBytes`, `heapLimitBytes` and `usedPercent`, or `null` before the first one. |
+
+The file is removed when the switch goes off, the plugin unloads or the window reloads. For a script that acts on it:
+
+- **Check `time` first.** A crash of all of Obsidian leaves the last file behind. One older than about 15 seconds says nothing about now.
+- **Act on two readings, not one.** After the computer wakes from sleep, a single reading can say `stuck` before the next heartbeat arrives.
+
 ## Where it shows
 
 - **The status bar** reads `Freezes: <count>, longest <duration>`. Click it for the history.

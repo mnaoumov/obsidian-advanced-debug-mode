@@ -948,7 +948,9 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
             f.createEl('br');
             f.appendText('A watchdog in the main process notices the freeze. It keeps the debugger attached to the window with its breakpoints off, so a ');
             appendCodeBlock(f, 'debugger');
-            f.appendText(' statement does not stop Obsidian while it runs.');
+            f.appendText(' statement does not stop Obsidian while it runs. It also keeps ');
+            appendCodeBlock(f, 'health.json');
+            f.appendText(' in the diagnostics folder, which tells a script outside Obsidian whether the window is stuck.');
           }),
           disabled: () => Platform.isMobile,
           name: 'Capture stalls',

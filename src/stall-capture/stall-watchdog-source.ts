@@ -10,12 +10,15 @@
 // do not exist in the main process). It is plain ES2022 and uses nothing but what it is given and `process`.
 //
 // The watchdog:
-// - takes the renderer's heartbeat, an `ipc-message` on `heartbeatChannel`, sent every second;
+// - takes the renderer's heartbeat, an `ipc-message` on `heartbeatChannel`, sent every second with a heap sample;
 // - when none came for `thresholdInMilliseconds`, sends `Debugger.pause` over `webContents.debugger`, which V8 serves by
 //   interrupt while JavaScript runs, records the call frames from `Debugger.paused`, and sends `Debugger.resume`;
 // - writes `stall-<time>.json` to the diagnostics folder and a line to the memory trail, and does so again every
 //   threshold while the stall lasts, so a stack that never changes shows as such;
 // - writes a `stall ended` line when the heartbeat comes back after a capture;
+// - keeps `health.json` in the diagnostics folder for a watchdog outside Obsidian: rewritten every 5 s, and at once when
+//   the renderer turns stuck, is captured or comes back. It is written here, so it keeps moving while the renderer is
+//   blocked, and it is removed when the watchdog stops, so a file with an old `time` means the main process is gone too;
 // - stops on `dispose()`, and by itself when the page navigates (a reload) or the renderer goes away.
 //
 // The renderer must install the watchdog, then attach the debugger and send `Debugger.enable`, all BEFORE a stall: `Debugger.enable` is served on
@@ -41,6 +44,7 @@ export interface StallWatchdogHandle {
  */
 export interface StallWatchdogOptions {
   readonly diagnosticsFolder: string;
+  readonly healthFileName: string;
   readonly heartbeatChannel: string;
   readonly memoryTrailFileName: string;
   // This plugin's id: its own frames (wrappers on most stacks) are named only when no other plugin's frame is there.
@@ -66,6 +70,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
   const timers = options.timers || { clearInterval, clearTimeout, setInterval, setTimeout };
   const threshold = options.thresholdInMilliseconds;
   const CHECK_INTERVAL_IN_MILLISECONDS = 1000;
+  const HEALTH_INTERVAL_IN_MILLISECONDS = 5000;
   const MAX_FRAMES = 200;
   const PROTOCOL_PLUGIN_URL_REGEXP = /^app:\/\/obsidian\.md\/_plugin\/[^?]*\?(?:.*&)?id=([^&#]+)/;
   const EVAL_PLUGIN_URL_REGEXP = /^plugin:([^:\s]+)/;
@@ -79,6 +84,11 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
   let isPausedByOther = false;
   let isDisposed = false;
   let isWriteFailureLogged = false;
+  let heap = null;
+  let stallFile = null;
+  let lastHealthAt = 0;
+  let isReportedStuck = false;
+  const healthPath = path.join(options.diagnosticsFolder, options.healthFileName);
   // The protocol's call frames name their script by id; 'url' on a frame is deprecated and empty in Electron 43 (measured).
   // 'Debugger.enable' reports every script parsed so far, and each later one, as 'Debugger.scriptParsed'.
   const scriptUrls = new Map();
@@ -137,6 +147,13 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
     return new Date(timestamp).toISOString().replaceAll(':', '-');
   }
 
+  function logWriteFailure(error) {
+    if (!isWriteFailureLogged) {
+      isWriteFailureLogged = true;
+      console.error('[advanced-debug-mode] Could not write the stall capture', error);
+    }
+  }
+
   function write(fileName, content, isAppend) {
     try {
       fs.mkdirSync(options.diagnosticsFolder, { recursive: true });
@@ -147,10 +164,44 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
         fs.writeFileSync(filePath, content);
       }
     } catch (error) {
-      if (!isWriteFailureLogged) {
-        isWriteFailureLogged = true;
-        console.error('[advanced-debug-mode] Could not write the stall capture', error);
-      }
+      logWriteFailure(error);
+    }
+  }
+
+  // Paused on a breakpoint, the renderer is silent but not stuck: restarting it would end a debugging session.
+  function isStuck(time) {
+    return !isPausedByOther && time - lastBeatAt >= threshold;
+  }
+
+  function writeHealth() {
+    const time = now();
+    lastHealthAt = time;
+    isReportedStuck = isStuck(time);
+    const health = {
+      time: new Date(time).toISOString(),
+      stuck: isReportedStuck,
+      heartbeatAgeInMilliseconds: time - lastBeatAt,
+      lastHeartbeat: new Date(lastBeatAt).toISOString(),
+      stuckThresholdInMilliseconds: threshold,
+      pausedInDebugger: isPausedByOther,
+      stallFile,
+      heap
+    };
+    try {
+      fs.mkdirSync(options.diagnosticsFolder, { recursive: true });
+      // Renamed into place, so a reader never sees half a file.
+      fs.writeFileSync(healthPath + '.tmp', JSON.stringify(health, null, 2) + '\n');
+      fs.renameSync(healthPath + '.tmp', healthPath);
+    } catch (error) {
+      logWriteFailure(error);
+    }
+  }
+
+  function removeHealth() {
+    try {
+      fs.rmSync(healthPath, { force: true });
+    } catch (error) {
+      logWriteFailure(error);
     }
   }
 
@@ -199,6 +250,8 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
       culprit,
       stallFile: fileName
     });
+    stallFile = fileName;
+    writeHealth();
   }
 
   function capture() {
@@ -222,10 +275,13 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
   }
 
   function check() {
-    if (isDisposed || pending || isPausedByOther) {
+    const time = now();
+    if (time - lastHealthAt >= HEALTH_INTERVAL_IN_MILLISECONDS || isStuck(time) !== isReportedStuck) {
+      writeHealth();
+    }
+    if (pending || isPausedByOther) {
       return;
     }
-    const time = now();
     if (time - lastBeatAt < threshold) {
       return;
     }
@@ -235,7 +291,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
     capture();
   }
 
-  function onIpcMessage(_event, channel) {
+  function onIpcMessage(_event, channel, heapSample) {
     if (channel !== options.heartbeatChannel) {
       return;
     }
@@ -252,6 +308,11 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
     stallStartedAt = 0;
     lastCaptureAt = 0;
     captureCount = 0;
+    heap = heapSample || null;
+    stallFile = null;
+    if (isReportedStuck) {
+      writeHealth();
+    }
   }
 
   function onDebuggerMessage(_event, method, params) {
@@ -308,6 +369,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
     webContents.removeListener('render-process-gone', dispose);
     rendererDebugger.removeListener('message', onDebuggerMessage);
     rendererDebugger.removeListener('detach', dispose);
+    removeHealth();
   }
 
   webContents.on('ipc-message', onIpcMessage);
@@ -317,6 +379,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
   rendererDebugger.on('message', onDebuggerMessage);
   rendererDebugger.once('detach', dispose);
   const interval = timers.setInterval(check, CHECK_INTERVAL_IN_MILLISECONDS);
+  writeHealth();
 
   return { dispose };
 })`;

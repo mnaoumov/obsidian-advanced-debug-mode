@@ -9,6 +9,10 @@ import { Platform } from 'obsidian';
 import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import type {
+  StallHeapSample,
+  StallHeapStatistics
+} from './stall-capture.ts';
+import type {
   InstallStallWatchdog,
   StallWatchdogHandle
 } from './stall-watchdog-source.ts';
@@ -20,6 +24,8 @@ import {
 } from '../diagnostics/renderer-debugger.ts';
 import { MEMORY_TRAIL_FILE_NAME } from '../memory/memory-monitor.ts';
 import {
+  createStallHeapSample,
+  HEALTH_FILE_NAME,
   STALL_HEARTBEAT_CHANNEL,
   STALL_HEARTBEAT_INTERVAL_IN_MILLISECONDS,
   STALL_PAUSE_TIMEOUT_IN_MILLISECONDS
@@ -39,7 +45,7 @@ export interface StallCaptureElectron {
  * The part of `ipcRenderer` the heartbeat uses.
  */
 export interface StallCaptureIpcRenderer {
-  readonly send: (channel: string) => void;
+  readonly send: (channel: string, heapSample: StallHeapSample) => void;
 }
 
 /**
@@ -48,6 +54,14 @@ export interface StallCaptureIpcRenderer {
 export interface StallCaptureRemote {
   readonly getCurrentWebContents: () => unknown;
   readonly require: (moduleName: string) => unknown;
+}
+
+/**
+ * What the stall capture takes from Node.js.
+ */
+export interface StallCaptureRuntime {
+  readonly diagnosticsFolder: string;
+  readonly getHeapStatistics: () => StallHeapStatistics;
 }
 
 interface MainProcessVm {
@@ -59,7 +73,7 @@ interface StallCaptureComponentConstructorParams {
   // Read off the window on the desktop app when left out; `null` captures nothing.
   readonly electron?: null | StallCaptureElectron;
   // Built from Node.js on desktop when left out.
-  readonly getDiagnosticsFolder?: () => string;
+  readonly getRuntime?: () => StallCaptureRuntime;
   readonly pluginId: string;
   readonly pluginSettingsComponent: PluginSettingsComponent;
   // The main window's debugger when left out; `null` captures nothing.
@@ -80,7 +94,7 @@ export class StallCaptureComponent extends ComponentEx {
   private readonly electron: null | StallCaptureElectron | undefined;
   // Bumped on each load, so a start that outlived its load cycle stands down.
   private generation = 0;
-  private readonly getDiagnosticsFolderOverride: (() => string) | null;
+  private readonly getRuntimeOverride: (() => StallCaptureRuntime) | null;
   private isActive = false;
   private readonly pluginId: string;
   private readonly pluginSettingsComponent: PluginSettingsComponent;
@@ -91,7 +105,7 @@ export class StallCaptureComponent extends ComponentEx {
     super();
     this.app = params.app;
     this.electron = params.electron;
-    this.getDiagnosticsFolderOverride = params.getDiagnosticsFolder ?? null;
+    this.getRuntimeOverride = params.getRuntime ?? null;
     this.pluginId = params.pluginId;
     this.pluginSettingsComponent = params.pluginSettingsComponent;
     this.rendererDebugger = params.rendererDebugger;
@@ -138,7 +152,7 @@ export class StallCaptureComponent extends ComponentEx {
   }
 
   // The desktop guard is the first statement on purpose: the community directory's review accepts an early return only at the start of the function.
-  private getDesktopDiagnosticsFolder(): null | string {
+  private getDesktopRuntime(): null | StallCaptureRuntime {
     if (!Platform.isDesktop) {
       return null;
     }
@@ -147,17 +161,17 @@ export class StallCaptureComponent extends ComponentEx {
     /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
     const os = require('node:os') as typeof import('node:os');
     const path = require('node:path') as typeof import('node:path');
+    const v8 = require('node:v8') as typeof import('node:v8');
     /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Back on after the desktop-guarded loads. */
-    return getDiagnosticsFolder({
-      configuredFolder: this.pluginSettingsComponent.settings.memoryDiagnosticsFolder,
-      joinPath: path.join,
-      systemTemporaryFolder: os.tmpdir(),
-      vaultName: this.app.vault.getName()
-    });
-  }
-
-  private getDiagnosticsFolder(): null | string {
-    return this.getDiagnosticsFolderOverride ? this.getDiagnosticsFolderOverride() : this.getDesktopDiagnosticsFolder();
+    return {
+      diagnosticsFolder: getDiagnosticsFolder({
+        configuredFolder: this.pluginSettingsComponent.settings.memoryDiagnosticsFolder,
+        joinPath: path.join,
+        systemTemporaryFolder: os.tmpdir(),
+        vaultName: this.app.vault.getName()
+      }),
+      getHeapStatistics: () => v8.getHeapStatistics()
+    };
   }
 
   private async reload(): Promise<void> {
@@ -173,8 +187,8 @@ export class StallCaptureComponent extends ComponentEx {
 
     const electron = this.electron === undefined ? getWindowElectron() : this.electron;
     const rendererDebugger = this.rendererDebugger === undefined ? getWindowDebugger(window) : this.rendererDebugger;
-    const diagnosticsFolder = this.getDiagnosticsFolder();
-    if (!electron || !rendererDebugger || diagnosticsFolder === null) {
+    const runtime = this.getRuntimeOverride ? this.getRuntimeOverride() : this.getDesktopRuntime();
+    if (!electron || !rendererDebugger || !runtime) {
       return;
     }
 
@@ -185,7 +199,8 @@ export class StallCaptureComponent extends ComponentEx {
       const vm = electron.remote.require('vm') as MainProcessVm;
       const installStallWatchdog = vm.runInThisContext(STALL_WATCHDOG_SOURCE) as InstallStallWatchdog;
       handle = installStallWatchdog({
-        diagnosticsFolder,
+        diagnosticsFolder: runtime.diagnosticsFolder,
+        healthFileName: HEALTH_FILE_NAME,
         heartbeatChannel: STALL_HEARTBEAT_CHANNEL,
         memoryTrailFileName: MEMORY_TRAIL_FILE_NAME,
         ownPluginId: this.pluginId,
@@ -216,8 +231,9 @@ export class StallCaptureComponent extends ComponentEx {
     }
 
     const { ipcRenderer } = electron;
+    const { getHeapStatistics } = runtime;
     function sendHeartbeat(): void {
-      ipcRenderer.send(STALL_HEARTBEAT_CHANNEL);
+      ipcRenderer.send(STALL_HEARTBEAT_CHANNEL, createStallHeapSample(getHeapStatistics(), Date.now()));
     }
     sendHeartbeat();
     // The main window's timer: the heartbeat must stop exactly when the main window's renderer is blocked.

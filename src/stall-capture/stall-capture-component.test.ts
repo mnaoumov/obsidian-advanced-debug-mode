@@ -15,7 +15,11 @@ import {
 
 import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
 import type { PluginSettings } from '../settings/plugin-settings.ts';
-import type { StallCaptureElectron } from './stall-capture-component.ts';
+import type {
+  StallCaptureElectron,
+  StallCaptureIpcRenderer,
+  StallCaptureRuntime
+} from './stall-capture-component.ts';
 import type {
   StallWatchdogHandle,
   StallWatchdogOptions
@@ -33,13 +37,13 @@ interface Harness {
   readonly listeners: Map<string, (...arguments_: unknown[]) => Promise<void>>;
   readonly rendererDebugger: MockDebugger;
   readonly runInThisContext: Mock<(code: string) => unknown>;
-  readonly send: Mock<(channel: string) => void>;
+  readonly send: Mock<StallCaptureIpcRenderer['send']>;
 }
 
 interface HarnessOptions {
   // `default` leaves it out, so the component reads the window.
   readonly electron?: 'default' | null;
-  readonly getDiagnosticsFolder?: null;
+  readonly getRuntime?: null;
   // `default` leaves it out, so the component reads the window.
   readonly rendererDebugger?: 'default' | null;
   readonly sendCommand?: (method: string) => Promise<unknown>;
@@ -92,7 +96,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const dispose = vi.fn<() => void>();
   const installStallWatchdog = vi.fn<(options: StallWatchdogOptions) => StallWatchdogHandle>(() => ({ dispose }));
   const runInThisContext = vi.fn<(code: string) => unknown>(() => installStallWatchdog);
-  const send = vi.fn<(channel: string) => void>();
+  const send = vi.fn<StallCaptureIpcRenderer['send']>();
   const electron: StallCaptureElectron = {
     ipcRenderer: { send },
     remote: {
@@ -104,7 +108,13 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const component = new StallCaptureComponent({
     app: strictProxy<App>({ vault: strictProxy<App['vault']>({ getName: () => 'Vault' }) }),
     ...(options.electron !== 'default' && { electron: options.electron === null ? null : electron }),
-    ...(options.getDiagnosticsFolder !== null && { getDiagnosticsFolder: (): string => '/diagnostics' }),
+    ...(options.getRuntime !== null && {
+      getRuntime: (): StallCaptureRuntime => ({
+        diagnosticsFolder: '/diagnostics',
+        // eslint-disable-next-line camelcase -- V8's own field names.
+        getHeapStatistics: () => ({ heap_size_limit: 4000, total_heap_size: 2000, used_heap_size: 1000 })
+      })
+    }),
     pluginId: 'advanced-debug-mode',
     pluginSettingsComponent,
     ...(options.rendererDebugger !== 'default' && { rendererDebugger: options.rendererDebugger === null ? null : rendererDebugger })
@@ -129,6 +139,7 @@ describe('StallCaptureComponent', () => {
     expect(runInThisContext).toHaveBeenCalledExactlyOnceWith(STALL_WATCHDOG_SOURCE);
     expect(installStallWatchdog).toHaveBeenCalledExactlyOnceWith({
       diagnosticsFolder: '/diagnostics',
+      healthFileName: 'health.json',
       heartbeatChannel: STALL_HEARTBEAT_CHANNEL,
       memoryTrailFileName: 'memory-trail.jsonl',
       ownPluginId: 'advanced-debug-mode',
@@ -137,7 +148,13 @@ describe('StallCaptureComponent', () => {
       webContents: WEB_CONTENTS
     });
     expect(component.isCapturing()).toBe(true);
-    expect(send).toHaveBeenCalledExactlyOnceWith(STALL_HEARTBEAT_CHANNEL);
+    expect(send).toHaveBeenCalledExactlyOnceWith(STALL_HEARTBEAT_CHANNEL, {
+      heapLimitBytes: 4000,
+      time: new Date().toISOString(),
+      totalHeapBytes: 2000,
+      usedHeapBytes: 1000,
+      usedPercent: 25
+    });
     await vi.advanceTimersByTimeAsync(3000);
     expect(send).toHaveBeenCalledTimes(4);
 
@@ -180,7 +197,7 @@ describe('StallCaptureComponent', () => {
     const isDesktop = Platform.isDesktop;
     Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: false });
     try {
-      const { component, runInThisContext } = createHarness({ getDiagnosticsFolder: null });
+      const { component, runInThisContext } = createHarness({ getRuntime: null });
       component.load();
       await component.whenStarted();
       expect(runInThisContext).not.toHaveBeenCalled();
@@ -190,14 +207,15 @@ describe('StallCaptureComponent', () => {
     }
   });
 
-  it('should build the default diagnostics folder on desktop', async () => {
+  it('should read the diagnostics folder and the heap from Node.js on desktop', async () => {
     const isDesktop = Platform.isDesktop;
     Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: true });
     try {
-      const { component, installStallWatchdog } = createHarness({ getDiagnosticsFolder: null, settings: { memoryDiagnosticsFolder: '/custom' } });
+      const { component, installStallWatchdog, send } = createHarness({ getRuntime: null, settings: { memoryDiagnosticsFolder: '/custom' } });
       component.load();
       await component.whenStarted();
       expect(installStallWatchdog.mock.calls[0]?.[0].diagnosticsFolder).toBe('/custom');
+      expect(send.mock.calls[0]?.[1].usedHeapBytes).toBeGreaterThan(0);
       component.unload();
     } finally {
       Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: isDesktop });
@@ -205,7 +223,7 @@ describe('StallCaptureComponent', () => {
   });
 
   it('should read Electron off the window by default', async () => {
-    const send = vi.fn<(channel: string) => void>();
+    const send = vi.fn<StallCaptureIpcRenderer['send']>();
     const runInThisContext = vi.fn<(code: string) => unknown>(() => (): StallWatchdogHandle => ({ dispose: vi.fn() }));
     const windowWithElectron = castTo<WindowWithElectron>(window);
     const originalElectron = windowWithElectron.electron;
@@ -214,7 +232,7 @@ describe('StallCaptureComponent', () => {
       const withElectron = createHarness({ electron: 'default' });
       withElectron.component.load();
       await withElectron.component.whenStarted();
-      expect(send).toHaveBeenCalledWith(STALL_HEARTBEAT_CHANNEL);
+      expect(send).toHaveBeenCalledWith(STALL_HEARTBEAT_CHANNEL, expect.any(Object));
       withElectron.component.unload();
 
       Object.assign(windowWithElectron, { electron: { remote: {} } });
