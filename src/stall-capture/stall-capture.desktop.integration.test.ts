@@ -15,6 +15,18 @@ import {
   it
 } from 'vitest';
 
+interface HealthFile {
+  readonly heap: HealthHeap | null;
+  readonly heartbeatAgeInMilliseconds: number;
+  readonly stallFile: null | string;
+  readonly stuck: boolean;
+  readonly time: string;
+}
+
+interface HealthHeap {
+  readonly usedHeapBytes: number;
+}
+
 interface StallFile {
   readonly captureIndex: number;
   readonly culprit: StallSource;
@@ -52,6 +64,16 @@ describe('Stall capture', () => {
   it('should capture the stack of a plugin that blocks the renderer', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     const folder = mkdtempSync(join(tmpdir(), 'adm-stall-it-'));
     const trailPath = join(folder, 'memory-trail.jsonl');
+    const healthPath = join(folder, 'health.json');
+    const healthFiles: HealthFile[] = [];
+
+    // What a watchdog outside Obsidian does: reads the file on a timer, with no call into the app.
+    function readHealth(): void {
+      const health = JSON.parse(readFileSync(healthPath, 'utf-8')) as HealthFile;
+      if (healthFiles.at(-1)?.time !== health.time) {
+        healthFiles.push(health);
+      }
+    }
 
     function readStallFiles(): StallFile[] {
       return readdirSync(folder).filter((name) => name.startsWith('stall-')).sort().map((name) => JSON.parse(readFileSync(join(folder, name), 'utf-8')) as StallFile);
@@ -96,6 +118,7 @@ module.exports = class extends Plugin { onload() { window.setTimeout(stallProbeB
       // Polled from Node.js: the renderer is blocked, so nothing can be asked of it until the probe lets go.
       const deadline = Date.now() + PROBE_BUSY_IN_MILLISECONDS + 30_000;
       while (Date.now() < deadline && readTrail().every((line) => line.entryType !== 'stall-ended')) {
+        readHealth();
         await delay(POLL_INTERVAL_IN_MILLISECONDS);
       }
 
@@ -116,6 +139,18 @@ module.exports = class extends Plugin { onload() { window.setTimeout(stallProbeB
       expect(trail.filter((line) => line.entryType === 'stall')).toHaveLength(stallFiles.length);
       expect(trail.find((line) => line.entryType === 'stall')?.event).toContain(`running plugin ${PROBE_ID} at stallProbeBusyWait`);
       expect(trail.at(-1)?.entryType).toBe('stall-ended');
+
+      const stuckHealthFiles = healthFiles.filter((health) => health.stuck);
+      // Rewritten while the renderer was blocked, about every 5 s for the 30 s past the threshold.
+      expect(stuckHealthFiles.length).toBeGreaterThanOrEqual(4);
+      expect(stuckHealthFiles.every((health) => health.heartbeatAgeInMilliseconds >= STALL_THRESHOLD_IN_SECONDS * 1000)).toBe(true);
+      expect(stuckHealthFiles.at(-1)?.stallFile).toMatch(/^stall-.+\.json$/);
+      expect(existsSync(join(folder, stuckHealthFiles.at(-1)?.stallFile ?? ''))).toBe(true);
+      expect(stuckHealthFiles.at(-1)?.heap?.usedHeapBytes).toBeGreaterThan(0);
+
+      await delay(POLL_INTERVAL_IN_MILLISECONDS);
+      readHealth();
+      expect(healthFiles.at(-1)).toMatchObject({ stallFile: null, stuck: false });
     } finally {
       await evalInObsidian({
         async callback({ app, probeId }): Promise<void> {

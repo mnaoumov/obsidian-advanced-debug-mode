@@ -1,10 +1,12 @@
 import { EventEmitter } from 'node:events';
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -39,6 +41,17 @@ interface FakeLocation {
   readonly scriptId?: string;
 }
 
+interface HealthRecord {
+  readonly heap: null | object;
+  readonly heartbeatAgeInMilliseconds: number;
+  readonly lastHeartbeat: string;
+  readonly pausedInDebugger: boolean;
+  readonly stallFile: null | string;
+  readonly stuck: boolean;
+  readonly stuckThresholdInMilliseconds: number;
+  readonly time: string;
+}
+
 interface StallFileFrame {
   readonly functionName: string;
   readonly source: StallSource;
@@ -65,6 +78,8 @@ const THRESHOLD_IN_MILLISECONDS = 30_000;
 const PAUSE_TIMEOUT_IN_MILLISECONDS = 5000;
 const HEARTBEAT_CHANNEL = 'advanced-debug-mode:stall-heartbeat';
 const TRAIL_FILE_NAME = 'memory-trail.jsonl';
+const HEALTH_FILE_NAME = 'health.json';
+const HEAP_SAMPLE = { heapLimitBytes: 4000, time: '2026-12-21T10:00:00.000Z', totalHeapBytes: 2000, usedHeapBytes: 1000, usedPercent: 25 };
 
 // Electron's `webContents` and `debugger` are Node.js event emitters, which the watchdog uses as such.
 // eslint-disable-next-line unicorn/prefer-event-target -- Fakes of Electron's event emitters.
@@ -87,8 +102,8 @@ class FakeDebugger extends EventEmitter {
 class FakeWebContents extends EventEmitter {
   public readonly debugger = new FakeDebugger();
 
-  public beat(): void {
-    this.emit('ipc-message', {}, HEARTBEAT_CHANNEL);
+  public beat(heapSample?: object): void {
+    this.emit('ipc-message', {}, HEARTBEAT_CHANNEL, heapSample);
   }
 }
 
@@ -107,7 +122,8 @@ describe('STALL_WATCHDOG_SOURCE', () => {
     const installStallWatchdog = new Script(STALL_WATCHDOG_SOURCE).runInThisContext() as (options: Record<string, unknown> & StallWatchdogOptions) => StallWatchdogHandle;
     handle = installStallWatchdog({
       diagnosticsFolder: folder,
-      fs: { appendFileSync, mkdirSync, writeFileSync },
+      fs: { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync },
+      healthFileName: HEALTH_FILE_NAME,
       heartbeatChannel: HEARTBEAT_CHANNEL,
       memoryTrailFileName: TRAIL_FILE_NAME,
       now: () => Date.now(),
@@ -118,6 +134,10 @@ describe('STALL_WATCHDOG_SOURCE', () => {
       timers: { clearInterval, clearTimeout, setInterval, setTimeout },
       webContents
     });
+  }
+
+  function readHealth(): HealthRecord {
+    return JSON.parse(readFileSync(path.join(folder, HEALTH_FILE_NAME), 'utf-8')) as HealthRecord;
   }
 
   function readTrail(): StallRecord[] {
@@ -270,6 +290,68 @@ describe('STALL_WATCHDOG_SOURCE', () => {
     await vi.advanceTimersByTimeAsync(2 * THRESHOLD_IN_MILLISECONDS);
     expect(webContents.debugger.commands).toEqual([]);
     expect(webContents.debugger.listenerCount('message')).toBe(0);
+  });
+
+  it('should rewrite the health file every 5 s, with the heartbeat age and the newest heap sample', async () => {
+    expect(readHealth()).toEqual({
+      heap: null,
+      heartbeatAgeInMilliseconds: 0,
+      lastHeartbeat: '2026-12-21T10:00:00.000Z',
+      pausedInDebugger: false,
+      stallFile: null,
+      stuck: false,
+      stuckThresholdInMilliseconds: THRESHOLD_IN_MILLISECONDS,
+      time: '2026-12-21T10:00:00.000Z'
+    });
+
+    webContents.beat(HEAP_SAMPLE);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(readHealth().time).toBe('2026-12-21T10:00:00.000Z');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(readHealth()).toMatchObject({ heap: HEAP_SAMPLE, heartbeatAgeInMilliseconds: 5000, stuck: false, time: '2026-12-21T10:00:05.000Z' });
+    expect(readdirSync(folder)).toEqual([HEALTH_FILE_NAME]);
+  });
+
+  it('should report a stuck renderer with its stall file, keep moving, and report it healthy once the heartbeat is back', async () => {
+    webContents.beat(HEAP_SAMPLE);
+    await vi.advanceTimersByTimeAsync(THRESHOLD_IN_MILLISECONDS - 1000);
+    expect(readHealth().stuck).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(readHealth()).toMatchObject({ heartbeatAgeInMilliseconds: THRESHOLD_IN_MILLISECONDS, stallFile: null, stuck: true });
+
+    servePause(PROBE_FRAMES);
+    expect(readHealth()).toMatchObject({ heap: HEAP_SAMPLE, stallFile: 'stall-2026-12-21T10-00-30.000Z.json', stuck: true });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(readHealth()).toMatchObject({ heartbeatAgeInMilliseconds: THRESHOLD_IN_MILLISECONDS + 10_000, stuck: true, time: '2026-12-21T10:00:40.000Z' });
+
+    webContents.beat(HEAP_SAMPLE);
+    expect(readHealth()).toMatchObject({ heartbeatAgeInMilliseconds: 0, stallFile: null, stuck: false, time: '2026-12-21T10:00:40.000Z' });
+  });
+
+  it('should not report a renderer paused on a breakpoint as stuck', async () => {
+    servePause(PROBE_FRAMES);
+    await vi.advanceTimersByTimeAsync(2 * THRESHOLD_IN_MILLISECONDS);
+    expect(readHealth()).toMatchObject({ heartbeatAgeInMilliseconds: 2 * THRESHOLD_IN_MILLISECONDS, pausedInDebugger: true, stuck: false });
+  });
+
+  it('should remove the health file when it stops', () => {
+    handle.dispose();
+    expect(existsSync(path.join(folder, HEALTH_FILE_NAME))).toBe(false);
+  });
+
+  it('should keep watching when the health file cannot be written, and log it once', async () => {
+    // The watchdog runs in the main context, whose console is not this test context's.
+    const mainConsole = new Script('console').runInThisContext() as Console;
+    const consoleError = vi.spyOn(mainConsole, 'error').mockImplementation(() => undefined);
+    handle.dispose();
+    // A folder in the file's place: neither the rename nor the removal can work.
+    mkdirSync(path.join(folder, HEALTH_FILE_NAME));
+    install();
+    await vi.advanceTimersByTimeAsync(THRESHOLD_IN_MILLISECONDS);
+    expect(webContents.debugger.commands).toEqual(['Debugger.pause']);
+    handle.dispose();
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith('[advanced-debug-mode] Could not write the stall capture', expect.anything());
+    consoleError.mockRestore();
   });
 
   it('should ignore other IPC channels and other debugger events', async () => {

@@ -4,7 +4,23 @@ import {
   it
 } from 'vitest';
 
-import { isValidStallThreshold } from './stall-capture.ts';
+import {
+  createStallHeapSample,
+  isValidStallThreshold
+} from './stall-capture.ts';
+
+describe('createStallHeapSample', () => {
+  it('should use the memory trail\'s field names and round the percentage', () => {
+    // eslint-disable-next-line camelcase -- V8's own field names.
+    expect(createStallHeapSample({ heap_size_limit: 3000, total_heap_size: 2000, used_heap_size: 1000 }, 0)).toEqual({
+      heapLimitBytes: 3000,
+      time: '1970-01-01T00:00:00.000Z',
+      totalHeapBytes: 2000,
+      usedHeapBytes: 1000,
+      usedPercent: 33.3
+    });
+  });
+});
 
 describe('isValidStallThreshold', () => {
   it('should accept whole numbers of seconds from 5', () => {
