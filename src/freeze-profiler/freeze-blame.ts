@@ -50,6 +50,13 @@ export interface FreezeProfileRecord {
   readonly waitInMilliseconds: number;
 }
 
+interface BlockedNoticeEntry {
+  readonly count: number;
+  readonly firstTimestamp: number;
+  readonly lastTimestamp: number;
+  readonly total: BlockedTimeTotal;
+}
+
 type GetPluginName = (pluginId: string) => null | string;
 
 interface WindowEntry {
@@ -58,10 +65,58 @@ interface WindowEntry {
   readonly timestamp: number;
 }
 
+// More culprits than this are counted in one last line, so the notice stays small.
+const MAX_NOTICE_CULPRITS = 5;
 const MILLISECONDS_IN_SECOND = 1000;
 const PERCENT = 100;
 // The trail keeps durations to a tenth of a millisecond.
 const ROUNDING_FACTOR = 10;
+
+/**
+ * What the one open notice says: a line per culprit, so blocking that goes on while nobody is there adds to the notice
+ * instead of stacking new ones.
+ */
+export class BlockedNoticeLog {
+  // In the order of the latest time, oldest first.
+  private readonly entries = new Map<string, BlockedNoticeEntry>();
+
+  /**
+   * Adds a culprit, or counts it again.
+   *
+   * @param total - The culprit and how long it blocked the window.
+   * @param now - The current time, in milliseconds since the epoch.
+   */
+  public add(total: BlockedTimeTotal, now: number): void {
+    const key = getFreezeCulpritKey(total.culprit);
+    const previous = this.entries.get(key);
+    this.entries.delete(key);
+    this.entries.set(key, {
+      count: (previous?.count ?? 0) + 1,
+      firstTimestamp: previous?.firstTimestamp ?? now,
+      lastTimestamp: now,
+      total
+    });
+  }
+
+  /**
+   * The lines of the notice, the latest culprit first.
+   *
+   * @param windowInMilliseconds - The window.
+   * @param getPluginName - Gives a plugin id its name.
+   * @returns The lines.
+   */
+  public getLines(windowInMilliseconds: number, getPluginName: GetPluginName): string[] {
+    const entries = [...this.entries.values()].reverse();
+    const lines = entries.slice(0, MAX_NOTICE_CULPRITS).map(({ count, firstTimestamp, lastTimestamp, total }) => {
+      const repeated = count > 1 ? ` Named ${String(count)} times since ${formatTime(firstTimestamp)}.` : '';
+      return `${formatTime(lastTimestamp)}: ${formatBlockedNoticeText(total, windowInMilliseconds, getPluginName)}${repeated}`;
+    });
+    if (entries.length > MAX_NOTICE_CULPRITS) {
+      lines.push(`And ${String(entries.length - MAX_NOTICE_CULPRITS)} more before.`);
+    }
+    return lines;
+  }
+}
 
 /**
  * The freezes of the last while, so many short freezes count together.
@@ -220,7 +275,7 @@ export function formatFreezeProfileReport(totals: BlockedTimeTotals, windowInMil
 export function formatFreezeProfileSummary(record: FreezeProfileRecord): string {
   const { analysis } = record;
   const longest = Math.max(0, ...analysis.freezes.map((freeze) => freeze.durationInMilliseconds));
-  return `${new Date(record.timestamp).toLocaleTimeString()}: blocked ${formatSeconds(analysis.blockedTimeInMilliseconds)} of ${formatSeconds(analysis.durationInMilliseconds)} s in ${String(analysis.freezes.length)} freeze(s), the longest ${formatSeconds(longest)} s; garbage collection ${formatSeconds(analysis.garbageCollectionInMilliseconds)} s.`;
+  return `${formatTime(record.timestamp)}: blocked ${formatSeconds(analysis.blockedTimeInMilliseconds)} of ${formatSeconds(analysis.durationInMilliseconds)} s in ${String(analysis.freezes.length)} freeze(s), the longest ${formatSeconds(longest)} s; garbage collection ${formatSeconds(analysis.garbageCollectionInMilliseconds)} s.`;
 }
 
 /**
@@ -278,6 +333,10 @@ export function formatShare(share: FreezeCulpritShare, blockedTimeInMilliseconds
 function formatSeconds(milliseconds: number): string {
   const seconds = milliseconds / MILLISECONDS_IN_SECOND;
   return Number.isSafeInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+}
+
+function formatTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString();
 }
 
 function round(milliseconds: number): number {

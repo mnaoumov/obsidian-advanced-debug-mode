@@ -19,8 +19,8 @@ import { getCpuProfileFileName } from '../cpu-profile/cpu-profile.ts';
 import { getDiagnosticsFolder } from '../diagnostics/diagnostics-folder.ts';
 import { getWindowDebugger } from '../diagnostics/renderer-debugger.ts';
 import {
+  BlockedNoticeLog,
   BlockedTimeWindow,
-  formatBlockedNoticeText,
   formatFreezeProfileReport,
   formatFreezeProfileTrailLine,
   NoticeCooldown
@@ -77,6 +77,11 @@ interface FreezeProfilerComponentConstructorParams {
   readonly writer?: FreezeProfileWriter | null;
 }
 
+interface OpenBlockedNotice {
+  readonly linesEl: HTMLElement;
+  readonly log: BlockedNoticeLog;
+}
+
 const MILLISECONDS_IN_SECOND = 1000;
 const MILLISECONDS_IN_MINUTE = 60_000;
 // The records kept for the details and the report.
@@ -93,7 +98,7 @@ const WINDOW_IN_MILLISECONDS = 60_000;
  * Runs a sampling CPU profile all the time, in short segments, while the freeze monitor is on. Each segment that holds
  * freezes is charged to the plugins whose code ran, written to the freeze trail at once, and kept for the details. When
  * one culprit has blocked the window for long enough over the last minute, a notice names it, at most once per cooldown.
- * It never disables anything.
+ * There is one notice: while it is open, each later culprit is added to it. It never disables anything.
  */
 export class FreezeProfilerComponent extends ComponentEx {
   private readonly app: App;
@@ -104,6 +109,8 @@ export class FreezeProfilerComponent extends ComponentEx {
   private lastSaveTimestamp = -Infinity;
   private readonly noticeCooldown: NoticeCooldown;
   private readonly now: () => number;
+  // The notice on screen, or `null` once it is closed.
+  private openNotice: null | OpenBlockedNotice = null;
   private overhead: FreezeProfilerOverhead = {
     ownTimeInMilliseconds: 0,
     recordedInMilliseconds: 0,
@@ -307,6 +314,13 @@ export class FreezeProfilerComponent extends ComponentEx {
     }
   }
 
+  private renderOpenNotice({ linesEl, log }: OpenBlockedNotice): void {
+    linesEl.empty();
+    for (const text of log.getLines(WINDOW_IN_MILLISECONDS, (pluginId) => this.getPluginName(pluginId))) {
+      linesEl.createDiv({ text });
+    }
+  }
+
   private save(segment: ProfileSegment): null | string {
     const writer = this.getWriter();
     if (!writer) {
@@ -324,10 +338,19 @@ export class FreezeProfilerComponent extends ComponentEx {
   }
 
   private showBlockedNotice(top: BlockedTimeTotal): void {
+    if (this.openNotice) {
+      this.openNotice.log.add(top, this.now());
+      this.renderOpenNotice(this.openNotice);
+      return;
+    }
+
+    const openNotice: OpenBlockedNotice = { linesEl: createDiv(), log: new BlockedNoticeLog() };
+    openNotice.log.add(top, this.now());
+    this.renderOpenNotice(openNotice);
+    this.openNotice = openNotice;
     this.pluginNoticeComponent.showNotice(
       createFragment((f) => {
-        f.appendText(formatBlockedNoticeText(top, WINDOW_IN_MILLISECONDS, (pluginId) => this.getPluginName(pluginId)));
-        f.createEl('br');
+        f.append(openNotice.linesEl);
         f.createEl('button', { text: 'Details' }, (button) => {
           button.addEventListener('click', () => {
             this.openDetails();
@@ -340,6 +363,9 @@ export class FreezeProfilerComponent extends ComponentEx {
         });
       }),
       {
+        onHide: () => {
+          this.openNotice = null;
+        },
         // Kept until closed: the user may be away while the window is blocked.
         shouldHideOnClick: false
       }

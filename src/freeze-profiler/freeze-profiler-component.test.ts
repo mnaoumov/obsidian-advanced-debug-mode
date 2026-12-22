@@ -1,4 +1,7 @@
-import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import type {
+  PluginNoticeComponent,
+  PluginNoticeComponentShowNoticeOptions
+} from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type { App } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -49,6 +52,14 @@ const BUSY_PROFILE: CpuProfile = {
   samples: [3, 2],
   startTime: 0,
   timeDeltas: [0, 500_000]
+};
+
+const OTHER_BUSY_PROFILE: CpuProfile = {
+  ...BUSY_PROFILE,
+  // Longer than the other one, so it leads the window.
+  endTime: 3_000_000,
+  nodes: BUSY_PROFILE.nodes.map((node) => node.id === 3 ? { ...node, callFrame: { functionName: 'other', url: 'app://obsidian.md/_plugin/abc/other?id=other' } } : node),
+  timeDeltas: [0, 2_500_000]
 };
 
 const IDLE_PROFILE: CpuProfile = { ...BUSY_PROFILE, samples: [2], timeDeltas: [0] };
@@ -183,7 +194,7 @@ describe('FreezeProfilerComponent', () => {
     expect(write).toHaveBeenCalledOnce();
     expect(showNotice).toHaveBeenCalledOnce();
     expect(getNoticeFragment(showNotice).textContent).toContain('Blocky (blocky) blocked the window for 0.5 of the last 60 s.');
-    expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { shouldHideOnClick: false }]);
+    expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { onHide: expect.any(Function) as unknown, shouldHideOnClick: false }]);
 
     // An idle segment adds nothing but its cost.
     await vi.advanceTimersByTimeAsync(SEGMENT);
@@ -209,6 +220,24 @@ describe('FreezeProfilerComponent', () => {
 
     component.unload();
     await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('should add later culprits to the open notice, and show a new one once it is closed', async () => {
+    const { component, profiles, showNotice } = createHarness({ settings: { freezeNoticeCooldownInMinutes: 0 } });
+    profiles.push(BUSY_PROFILE, OTHER_BUSY_PROFILE);
+    component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT * 2);
+    expect(showNotice).toHaveBeenCalledOnce();
+    const lines = [...(getNoticeFragment(showNotice).firstElementChild?.children ?? [])].map((line) => line.textContent);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('other blocked the window for 2.5 of the last 60 s.');
+    expect(lines[1]).toContain('Blocky (blocky) blocked the window for 0.5 of the last 60 s.');
+
+    await castTo<PluginNoticeComponentShowNoticeOptions>(showNotice.mock.calls[0]?.[1]).onHide?.({ isCloseButtonClicked: true, isUserAction: true });
+    profiles.push(OTHER_BUSY_PROFILE);
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(showNotice).toHaveBeenCalledTimes(2);
+    component.unload();
   });
 
   it('should not name a culprit under the limit', async () => {

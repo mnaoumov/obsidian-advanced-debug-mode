@@ -68,7 +68,7 @@ export class CopyPerformanceReportCommandHandler extends GlobalCommandHandler {
     return buildPerformanceReport({
       environment: formatBugReportEnvironment(environment),
       freezes: {
-        observedEntryType: freezeMonitorComponent.getObservedEntryType(),
+        observedEntryTypes: freezeMonitorComponent.getObservedEntryTypes(),
         profiler: this.readFreezeProfiler(),
         records: freezeMonitorComponent.getHistory(),
         shouldMonitorFreezes: settings.shouldMonitorFreezes,

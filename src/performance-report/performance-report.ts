@@ -54,8 +54,8 @@ export interface FreezeProfilerReportInput {
  * The freeze monitor's state when the report is built.
  */
 export interface FreezeReportInput {
-  // `null` when the monitor is off or the runtime reports neither entry type (iOS).
-  readonly observedEntryType: FreezeEntryType | null;
+  // None when the monitor is off or the runtime reports neither entry type (iOS).
+  readonly observedEntryTypes: readonly FreezeEntryType[];
   // `null` when the freeze profiler does not run: its setting is off, or the runtime has no debugger (mobile).
   readonly profiler: FreezeProfilerReportInput | null;
   readonly records: readonly FreezeRecord[];
@@ -242,12 +242,12 @@ function formatFreezesSection(freezes: FreezeReportInput, getPluginName: (plugin
     return ['- The freeze monitor is off. Turn on Monitor freezes in the plugin settings, then reproduce the problem.'];
   }
 
-  if (freezes.observedEntryType === null) {
+  if (freezes.observedEntryTypes.length === 0) {
     return ['- This runtime reports neither long animation frames nor long tasks, so no freezes are recorded.'];
   }
 
   const lines = [
-    `- Recorded this session: ${String(freezes.records.length)} at or over ${String(freezes.thresholdInMilliseconds)} ms (${freezes.observedEntryType})`
+    `- Recorded this session: ${String(freezes.records.length)} at or over ${String(freezes.thresholdInMilliseconds)} ms (${freezes.observedEntryTypes.join(', ')})`
   ];
   const worst = [...freezes.records].sort((a, b) => b.durationInMilliseconds - a.durationInMilliseconds || b.timestamp - a.timestamp);
   for (const record of worst.slice(0, REPORT_FREEZE_COUNT)) {
