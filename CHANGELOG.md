@@ -99,7 +99,7 @@ This release has 1 fix.
 
 ### Fixed
 
-- \[BUG\] "Report a bug" facility incorrectly lists non-enabled plugins (by not checking whether the plugin's folder still exists) (#5)
+- \[BUG\] "Report a bug" facility incorrectly lists non-enabled plugins (by not checking whether the plugin's folder still exists) ([#5](https://github.com/mnaoumov/obsidian-advanced-debug-mode/issues/5))
 
 ## 1.15.0
 
