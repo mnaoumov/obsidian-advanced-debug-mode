@@ -80,11 +80,18 @@ interface UnattributedFreezeSource {
   readonly kind: 'unattributed';
 }
 
+interface VisibilityChange {
+  readonly isHidden: boolean;
+  readonly timestamp: number;
+}
+
 // Each task that runs longer than this blocks input for the rest, which is how Chromium defines `blockingDuration`.
 const LONG_TASK_THRESHOLD_IN_MILLISECONDS = 50;
 const MILLISECONDS_IN_SECOND = 1000;
 // The trail keeps durations to a tenth of a millisecond.
 const ROUNDING_FACTOR = 10;
+// An entry is delivered right after its task, so only the latest changes are ever looked up.
+const VISIBILITY_CHANGE_CAPACITY = 100;
 
 /**
  * Obsidian's own scripts: `app://obsidian.md/` on the desktop app, `http://localhost/` and `capacitor://localhost/` on
@@ -115,6 +122,41 @@ export class FreezeHistory {
 
   public getRecords(): readonly FreezeRecord[] {
     return [...this.records];
+  }
+}
+
+/**
+ * When the window was hidden and when it was visible, for entries that are delivered after the state may have changed.
+ */
+export class VisibilityHistory {
+  // Newest first.
+  private readonly changes: VisibilityChange[];
+
+  public constructor(isInitiallyHidden: boolean) {
+    this.changes = [{ isHidden: isInitiallyHidden, timestamp: -Infinity }];
+  }
+
+  /**
+   * Adds a change.
+   *
+   * @param timestamp - When it happened, on the clock of `performance.now()`.
+   * @param isHidden - Whether the window is hidden from then on.
+   */
+  public add(timestamp: number, isHidden: boolean): void {
+    this.changes.unshift({ isHidden, timestamp });
+    if (this.changes.length > VISIBILITY_CHANGE_CAPACITY) {
+      this.changes.pop();
+    }
+  }
+
+  /**
+   * Whether the window was hidden at a time.
+   *
+   * @param timestamp - The time, on the clock of `performance.now()`.
+   * @returns Whether it was hidden; `false` for a time before the changes that are kept.
+   */
+  public isHiddenAt(timestamp: number): boolean {
+    return this.changes.find((change) => change.timestamp <= timestamp)?.isHidden ?? false;
   }
 }
 

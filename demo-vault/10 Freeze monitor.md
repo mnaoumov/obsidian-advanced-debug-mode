@@ -4,7 +4,7 @@ Typing stutters, a click takes a second to land, and the vault feels slow only s
 
 ## What it records
 
-A **freeze** is a frame, or a task where frames are not reported, that kept Obsidian's window busy for at least the **Freeze threshold** (200 ms by default). Obsidian's Chromium reports these as `long-animation-frame` entries; where it does not, the monitor falls back to `longtask` entries, which give the duration only. For each freeze it keeps:
+A **freeze** is a frame, or a task where frames are not reported, that kept Obsidian's window busy for at least the **Freeze threshold** (200 ms by default). Obsidian's Chromium reports these as `long-animation-frame` entries; where it does not, and while the window is hidden, the monitor takes `longtask` entries, which give the duration only. For each freeze it keeps:
 
 - **Duration**: how long the frame took.
 - **Blocking**: the part of it that blocked input, which is what you feel as a stutter.
@@ -15,6 +15,12 @@ A **freeze** is a frame, or a task where frames are not reported, that kept Obsi
 >
 > Chromium does not name the script behind a frame when that script is a plugin's: both of Obsidian's plugin loaders name a plugin's code `plugin:<id>`, and Chromium leaves code under such a URL out of its report. So in the history a freeze caused by a plugin shows as **Not attributed**. The freeze profiler below names the plugin instead.
 
+## While the window is hidden
+
+A hidden window renders no frames, so Chromium reports no `long-animation-frame` for a freeze that starts while Obsidian is minimized or covered by other windows. It still reports the busy task, as a `longtask`. So the monitor observes both, and takes a `longtask` only when it started while the window was hidden. No freeze is counted twice: one that starts in a visible window is recorded as its frame, even when the window is hidden before it ends.
+
+Such a freeze shows as **Not attributed**, with the duration and the last command, and its line in the trail says `"entryType":"longtask"`. The freeze profiler below works the same in a hidden window.
+
 ## Name the plugin behind freezes
 
 On desktop, while the monitor is on, **Name the plugin behind freezes** (on by default) keeps a sampling CPU profile running all the time, in 10-second segments, with a sample every 5 ms. When a segment ends, every run of busy samples at least the **Freeze threshold** long counts as a freeze, and its time is charged:
@@ -23,7 +29,9 @@ On desktop, while the monitor is on, **Name the plugin behind freezes** (on by d
 - **To Obsidian**, or to **Other scripts**, when no plugin's code is on the stack.
 - **To garbage collection**, which runs off any stack. Its time is charged to whoever led the same freeze, and shown apart: `Vault Caretaker 7.4 s, 82% (garbage collection 1.2 s)`. A freeze of garbage collection alone shows as **Garbage collection**.
 
-For each culprit you get the stack it spent the most time in, with function names: that is the "why". Many short freezes count together over the last 60 seconds. Once one culprit has blocked the window for **Notice after blocked seconds** (10 by default) of them, a notice names it, such as `Vault Caretaker blocked the window for 38 of the last 60 s.`, with a **Details** button and a **Copy report** button for a bug report. The notice stays until you close it, does not come back for the same culprit within **Notice cooldown** (10 minutes by default), and never disables anything.
+For each culprit you get the stack it spent the most time in, with function names: that is the "why". Many short freezes count together over the last 60 seconds. Once one culprit has blocked the window for **Notice after blocked seconds** (10 by default) of them, a notice names it, such as `4:25:10 PM: Vault Caretaker (vault-caretaker) blocked the window for 38 of the last 60 s.`, with a **Details** button and a **Copy report** button for a bug report. The notice stays until you close it, and never disables anything.
+
+There is only ever one such notice, so a vault left alone does not collect a stack of them. While it is open, each later culprit is added to it: the latest first, a line per culprit with the time and the latest measurement, and how many times it was named when that is more than once. It shows the latest five culprits and counts the rest. The same culprit is named again only after **Notice cooldown** (10 minutes by default), whether the notice is still open or you have closed it.
 
 On desktop each segment that holds freezes is written to `freeze-trail.jsonl` at once, as an `"entryType":"cpu-profile"` line, so a freeze can be read from outside while the window is still blocked. At most one segment's profile every 5 minutes is also saved beside it as a `freeze-profile-<time>.cpuprofile`, which DevTools opens: **Performance**, **Load profile**. The `Show which plugins blocked the window` command opens the details.
 

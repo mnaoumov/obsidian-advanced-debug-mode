@@ -55,10 +55,13 @@ interface Harness {
   readonly commands: MockCommands;
   readonly component: FreezeMonitorComponent;
   readonly disconnect: Mock;
-  readonly emit: (entries: readonly ObservedPerformanceEntry[]) => void;
+  // To the observer of a type, the first one observed when left out.
+  readonly emit: (entries: readonly ObservedPerformanceEntry[], entryType?: FreezeEntryType) => void;
   readonly executeCommandMock: Mock<(command: Command) => boolean>;
   readonly observe: Mock;
   readonly pluginSettingsComponent: PluginSettingsComponent;
+  // Hides or shows the window at a time on the clock of `performance.now()`.
+  readonly setHidden: (isHidden: boolean, performanceNow: number) => void;
   readonly statusBarItem: HTMLElement;
 }
 
@@ -98,13 +101,18 @@ function createHarness(options: HarnessOptions = {}): Harness {
     }
     : options.trailWriter;
 
-  let callback: ((entries: readonly ObservedPerformanceEntry[]) => void) | null = null;
+  const callbacks = new Map<string | undefined, (entries: readonly ObservedPerformanceEntry[]) => void>();
   const observe = vi.fn();
   const disconnect = vi.fn();
   const performanceObserverApi: PerformanceObserverApi = {
     create: (observerCallback) => {
-      callback = observerCallback;
-      return { disconnect, observe };
+      return {
+        disconnect,
+        observe: (observeOptions): void => {
+          callbacks.set(observeOptions.type, observerCallback);
+          observe(observeOptions);
+        }
+      };
     },
     supportedEntryTypes: options.supportedEntryTypes ?? ['long-animation-frame', 'longtask']
   };
@@ -118,14 +126,19 @@ function createHarness(options: HarnessOptions = {}): Harness {
   };
   const statusBarItem = createDiv();
   document.body.append(statusBarItem);
+  const targetDocument = document.implementation.createHTMLDocument();
+  // Jsdom takes a document with no window for a hidden one.
+  Object.defineProperty(targetDocument, 'hidden', { configurable: true, value: false });
+  let performanceNow = PERFORMANCE_NOW;
   const component = new FreezeMonitorComponent({
     addStatusBarItem: (): HTMLElement => statusBarItem,
     app: castTo<App>({ commands, plugins: { manifests: { known: { name: 'Known' } } }, vault: { getName: (): string => 'Vault' } }),
     ...(options.createFreezeProfiler && { createFreezeProfiler: options.createFreezeProfiler }),
     now: (): number => START_TIME,
-    performanceNow: (): number => PERFORMANCE_NOW,
+    performanceNow: (): number => performanceNow,
     performanceObserverApi,
     pluginSettingsComponent,
+    targetDocument,
     ...(!options.isDefaultTrailWriter && { trailWriter })
   });
 
@@ -134,12 +147,18 @@ function createHarness(options: HarnessOptions = {}): Harness {
     commands,
     component,
     disconnect,
-    emit: (entries): void => {
+    emit: (entries, entryType): void => {
+      const callback = entryType === undefined ? [...callbacks.values()][0] : callbacks.get(entryType);
       callback?.(entries);
     },
     executeCommandMock: commands.executeCommand,
     observe,
     pluginSettingsComponent,
+    setHidden: (isHidden, time): void => {
+      Object.defineProperty(targetDocument, 'hidden', { configurable: true, value: isHidden });
+      performanceNow = time;
+      targetDocument.dispatchEvent(new Event('visibilitychange'));
+    },
     statusBarItem
   };
 }
@@ -157,7 +176,7 @@ describe('FreezeMonitorComponent', () => {
 
     expect(observe).not.toHaveBeenCalled();
     expect(statusBarItem.textContent).toBe('');
-    expect(component.getObservedEntryType()).toBeNull();
+    expect(component.getObservedEntryTypes()).toEqual([]);
     component.unload();
   });
 
@@ -167,7 +186,7 @@ describe('FreezeMonitorComponent', () => {
 
     component.load();
     expect(observe).toHaveBeenCalledWith({ type: 'long-animation-frame' });
-    expect(component.getObservedEntryType()).toBe(FreezeEntryType.LongAnimationFrame);
+    expect(component.getObservedEntryTypes()).toEqual([FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask]);
     expect(statusBarItem.textContent).toBe('Freezes: 0');
     expect(statusBarItem.hasClass('advanced-debug-mode-freeze-status')).toBe(true);
 
@@ -191,9 +210,32 @@ describe('FreezeMonitorComponent', () => {
     expect(component.getTrailFilePath()).toBe('/tmp/freeze-trail.jsonl');
 
     component.unload();
-    expect(disconnect).toHaveBeenCalledOnce();
+    expect(disconnect).toHaveBeenCalledTimes(2);
     expect(statusBarItem.isConnected).toBe(false);
-    expect(component.getObservedEntryType()).toBeNull();
+    expect(component.getObservedEntryTypes()).toEqual([]);
+  });
+
+  it('should record a long task only when it started while the window was hidden', () => {
+    const { appendedLines, component, emit, observe, setHidden } = createHarness();
+
+    component.load();
+    expect(observe).toHaveBeenCalledWith({ type: 'longtask' });
+
+    // Started visible: its frame is reported too, also when the window is hidden before the task ends.
+    setHidden(true, 1000);
+    emit([{ blockingDuration: 350, duration: 400, scripts: [], startTime: 700 }], FreezeEntryType.LongAnimationFrame);
+    emit([{ duration: 400, startTime: 700 }], FreezeEntryType.LongTask);
+    expect(component.getHistory().map((record) => record.entryType)).toEqual([FreezeEntryType.LongAnimationFrame]);
+
+    // Started hidden: no frame is reported, also when the window is shown before the task ends.
+    setHidden(false, 2000);
+    emit([{ duration: 100, startTime: 1200 }, { duration: 500, startTime: 1700 }, { duration: 600, startTime: 2100 }], FreezeEntryType.LongTask);
+    expect(component.getHistory().map((record) => [record.entryType, record.durationInMilliseconds])).toEqual([
+      [FreezeEntryType.LongAnimationFrame, 400],
+      [FreezeEntryType.LongTask, 500]
+    ]);
+    expect(JSON.parse(appendedLines[1] ?? '')).toMatchObject({ attributions: [{ source: 'Not attributed' }], durationInMilliseconds: 500, entryType: 'longtask' });
+    component.unload();
   });
 
   it('should fall back to long tasks', () => {
@@ -211,7 +253,7 @@ describe('FreezeMonitorComponent', () => {
 
     component.load();
     expect(observe).not.toHaveBeenCalled();
-    expect(component.getObservedEntryType()).toBeNull();
+    expect(component.getObservedEntryTypes()).toEqual([]);
     expect(statusBarItem.textContent).toBe('Freezes: 0');
     component.unload();
   });
@@ -323,14 +365,15 @@ describe('FreezeMonitorComponent', () => {
       return originalOn(name, callback);
     }));
     component.load();
-    expect(observe).toHaveBeenCalledOnce();
+    // Once per entry type.
+    expect(observe).toHaveBeenCalledTimes(2);
 
     await listeners.get('loadSettings')?.({}, true);
-    expect(observe).toHaveBeenCalledOnce();
-    await listeners.get('loadSettings')?.({}, false);
     expect(observe).toHaveBeenCalledTimes(2);
+    await listeners.get('loadSettings')?.({}, false);
+    expect(observe).toHaveBeenCalledTimes(4);
     await listeners.get('saveSettings')?.();
-    expect(observe).toHaveBeenCalledTimes(3);
+    expect(observe).toHaveBeenCalledTimes(6);
     component.unload();
   });
 
@@ -376,7 +419,7 @@ describe('FreezeMonitorComponent', () => {
         trailWriter: null
       });
       withoutApi.load();
-      expect(withoutApi.getObservedEntryType()).toBeNull();
+      expect(withoutApi.getObservedEntryTypes()).toEqual([]);
       withoutApi.unload();
     } finally {
       if (originalDescriptor) {

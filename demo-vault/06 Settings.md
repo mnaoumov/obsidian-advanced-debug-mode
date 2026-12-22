@@ -101,7 +101,7 @@ See [09 Plugin load times](<./09 Plugin load times.md>).
 See [10 Freeze monitor](<./10 Freeze monitor.md>).
 
 - `shouldMonitorFreezes`
-  - the switch (off by default): records every frame or task past the threshold, with the status bar readout and the history.
+  - the switch (off by default): records every frame or task past the threshold, with the status bar readout and the history. A freeze of a hidden window is recorded from its long task.
 - `freezeThresholdInMilliseconds`
   - how long a frame or task must take to count as a freeze (200 by default, 50 or more).
 - `shouldWriteFreezeTrail`
@@ -111,7 +111,7 @@ See [10 Freeze monitor](<./10 Freeze monitor.md>).
 - `freezeNoticeBlockedSeconds`
   - how many seconds of the last 60 one culprit must block the window before a notice names it (10 by default).
 - `freezeNoticeCooldownInMinutes`
-  - how long a notice for the same culprit stays away (10 by default).
+  - how many minutes pass before the same culprit is named again, in a new notice or in the open one (10 by default).
 
 ## Stall capture
 

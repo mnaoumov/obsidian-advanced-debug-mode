@@ -467,6 +467,8 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
             f.createEl('br');
             f.appendText('Each freeze is attributed where Chromium names the script: Obsidian\'s own code, or a script URL. Chromium does not name plugin code, which shows as Not attributed, beside the last command; the freeze profiler below names it.');
             f.createEl('br');
+            f.appendText('While the window is hidden, minimized or covered, Chromium reports no frames, so a freeze there is recorded from its long task, with the duration only.');
+            f.createEl('br');
             f.appendText('⚠️ iOS reports no long frames or tasks, so there the monitor records nothing.');
           }),
           name: 'Monitor freezes',
@@ -524,7 +526,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           }
         }),
         this.settingEx({
-          desc: 'Show a notice once one plugin, Obsidian or garbage collection has blocked the window for this many seconds of the last 60. Many short freezes count together. Nothing is ever disabled.',
+          desc: 'Show a notice once one plugin, Obsidian or garbage collection has blocked the window for this many seconds of the last 60. Many short freezes count together. The notice stays until you close it, and later culprits are added to it. Nothing is ever disabled.',
           disabled: () => isOff() || Platform.isMobile,
           name: 'Notice after blocked seconds',
           render: (setting) => {
@@ -534,7 +536,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           }
         }),
         this.settingEx({
-          desc: 'A notice for the same culprit does not come back within this many minutes.',
+          desc: 'The same culprit is not named again within this many minutes, in a new notice or in the open one.',
           disabled: () => isOff() || Platform.isMobile,
           name: 'Notice cooldown',
           render: (setting) => {

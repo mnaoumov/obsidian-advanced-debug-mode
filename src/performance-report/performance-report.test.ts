@@ -51,7 +51,7 @@ function createParams(overrides: Partial<BuildPerformanceReportParams> = {}): Bu
   return {
     environment: '- Plugin: advanced-debug-mode 1.18.0\n- Obsidian: 1.16.0 (installer 1.15.0)',
     freezes: {
-      observedEntryType: FreezeEntryType.LongAnimationFrame,
+      observedEntryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask],
       profiler: null,
       records: [],
       shouldMonitorFreezes: true,
@@ -182,9 +182,9 @@ describe('buildPerformanceReport', () => {
       createFreeze(250, 3000, [], ''),
       ...Array.from({ length: REPORT_FREEZE_COUNT }, (_, index) => createFreeze(210, 4000 + index, []))
     ];
-    const report = buildPerformanceReport(createParams({ freezes: { observedEntryType: FreezeEntryType.LongAnimationFrame, profiler: null, records, shouldMonitorFreezes: true, thresholdInMilliseconds: 200 } }));
+    const report = buildPerformanceReport(createParams({ freezes: { observedEntryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask], profiler: null, records, shouldMonitorFreezes: true, thresholdInMilliseconds: 200 } }));
 
-    expect(report).toContain('- Recorded this session: 8 at or over 200 ms (long-animation-frame)\n');
+    expect(report).toContain('- Recorded this session: 8 at or over 200 ms (long-animation-frame, longtask)\n');
     expect(report).toContain('  - 1.5 s at 2026-12-10T07:30:02.000Z, blocking 1.4 s: Not attributed 1.5 s, another script 10 ms; last command from templater-obsidian 4s ago\n');
     expect(report).toContain('  - 300 ms at 2026-12-10T07:30:01.000Z, blocking 250 ms: Not attributed 280 ms, Known (known) 10 ms, Obsidian 10 ms; last command editor:save-file 2s ago\n');
     expect(report).toContain('  - 250 ms at 2026-12-10T07:30:03.000Z, blocking 200 ms: Not attributed 250 ms\n');
@@ -193,9 +193,9 @@ describe('buildPerformanceReport', () => {
   });
 
   it('should say when no freezes can be recorded', () => {
-    expect(buildPerformanceReport(createParams({ freezes: { observedEntryType: null, profiler: null, records: [], shouldMonitorFreezes: false, thresholdInMilliseconds: 200 } })))
+    expect(buildPerformanceReport(createParams({ freezes: { observedEntryTypes: [], profiler: null, records: [], shouldMonitorFreezes: false, thresholdInMilliseconds: 200 } })))
       .toContain('- The freeze monitor is off. Turn on Monitor freezes in the plugin settings, then reproduce the problem.');
-    expect(buildPerformanceReport(createParams({ freezes: { observedEntryType: null, profiler: null, records: [], shouldMonitorFreezes: true, thresholdInMilliseconds: 200 } })))
+    expect(buildPerformanceReport(createParams({ freezes: { observedEntryTypes: [], profiler: null, records: [], shouldMonitorFreezes: true, thresholdInMilliseconds: 200 } })))
       .toContain('- This runtime reports neither long animation frames nor long tasks, so no freezes are recorded.');
   });
 
@@ -207,7 +207,7 @@ describe('buildPerformanceReport', () => {
     ];
     const report = buildPerformanceReport(createParams({
       freezes: {
-        observedEntryType: FreezeEntryType.LongAnimationFrame,
+        observedEntryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask],
         profiler: {
           records,
           totals: { blockedTimeInMilliseconds: 4600, culprits: [{ culprit: LINTER, timeInMilliseconds: 4600 }] },
@@ -230,7 +230,7 @@ describe('buildPerformanceReport', () => {
   it('should leave out the culprit list of an idle profiler window', () => {
     const report = buildPerformanceReport(createParams({
       freezes: {
-        observedEntryType: FreezeEntryType.LongAnimationFrame,
+        observedEntryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask],
         profiler: { records: [], totals: { blockedTimeInMilliseconds: 0, culprits: [] }, windowInMilliseconds: 60_000 },
         records: [],
         shouldMonitorFreezes: true,
@@ -257,7 +257,7 @@ describe('buildPerformanceReport', () => {
       entryType: FreezeEntryType.LongTask,
       timestamp: GENERATED_AT
     };
-    const report = buildPerformanceReport(createParams({ freezes: { observedEntryType: FreezeEntryType.LongTask, profiler: null, records: [record], shouldMonitorFreezes: true, thresholdInMilliseconds: 200 } }));
+    const report = buildPerformanceReport(createParams({ freezes: { observedEntryTypes: [FreezeEntryType.LongTask], profiler: null, records: [record], shouldMonitorFreezes: true, thresholdInMilliseconds: 200 } }));
 
     expect(report).toContain('  - 400 ms at 2026-12-10T07:30:00.000Z, blocking 0 ms: Not attributed\n');
   });

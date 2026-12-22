@@ -59,7 +59,7 @@ function createHandler(params: CreateHandlerParams = {}): Handler {
     freezeMonitorComponent: castTo<FreezeMonitorComponent>({
       getFreezeProfiler: () => params.freezeProfiler ?? null,
       getHistory: () => [],
-      getObservedEntryType: () => FreezeEntryType.LongAnimationFrame
+      getObservedEntryTypes: () => [FreezeEntryType.LongAnimationFrame]
     }),
     memoryMonitorComponent: castTo<MemoryMonitorComponent>({
       getDesktopComponent: () => samples === null ? null : { getHistory: (): readonly MemorySample[] => samples }

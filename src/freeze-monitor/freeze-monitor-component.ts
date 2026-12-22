@@ -23,7 +23,8 @@ import {
   formatFreezeStatusBarText,
   formatFreezeTrailLine,
   FreezeEntryType,
-  FreezeHistory
+  FreezeHistory,
+  VisibilityHistory
 } from './freeze-monitor.ts';
 
 /**
@@ -60,6 +61,8 @@ interface FreezeMonitorComponentConstructorParams {
   // The browser's `PerformanceObserver` unless a test passes its own.
   readonly performanceObserverApi?: PerformanceObserverApi;
   readonly pluginSettingsComponent: PluginSettingsComponent;
+  // The main window's document unless a test passes its own.
+  readonly targetDocument?: Document;
   // Built from Node.js on desktop when left out; `null` writes no trail.
   readonly trailWriter?: FreezeTrailWriter | null;
 }
@@ -77,6 +80,10 @@ const STATUS_BAR_CLASS = 'advanced-debug-mode-freeze-status';
  * Watches the renderer for freezes: frames (`long-animation-frame`) or tasks (`longtask`, where frames are not reported)
  * longer than the threshold. Shows a status bar readout, keeps a history, and on desktop appends each freeze to a trail.
  *
+ * A hidden window renders no frames, so Chromium reports a freeze that starts there as a `longtask` only, while one that
+ * starts in a visible window gives both entries. So where both types are reported, both are observed, and a `longtask`
+ * counts only when it started while the window was hidden, so no freeze is counted twice.
+ *
  * Chromium names the script behind a frame only for code whose source URL it reports, and it drops the entries of code
  * loaded as `plugin:<id>`, which is every plugin's code. So a freeze is attributed to Obsidian or to a script URL where
  * Chromium says so, the rest is `Not attributed`, and the last command is kept beside it as context.
@@ -91,11 +98,12 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   private readonly history = new FreezeHistory(HISTORY_CAPACITY);
   private isTrailFailureLogged = false;
   private readonly now: () => number;
-  private observedEntryType: FreezeEntryType | null = null;
+  private observedEntryTypes: readonly FreezeEntryType[] = [];
   private readonly performanceNow: () => number;
   private readonly performanceObserverApi: null | PerformanceObserverApi;
   private readonly pluginSettingsComponent: PluginSettingsComponent;
   private statusBarItem: HTMLElement | null = null;
+  private readonly targetDocument: Document;
   private trailWriter: FreezeTrailWriter | null | undefined;
 
   public constructor(params: FreezeMonitorComponentConstructorParams) {
@@ -107,6 +115,8 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     this.performanceNow = params.performanceNow ?? ((): number => performance.now());
     this.performanceObserverApi = params.performanceObserverApi ?? getBrowserPerformanceObserverApi();
     this.pluginSettingsComponent = params.pluginSettingsComponent;
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- The entries are the main window's, so its visibility decides what is reported.
+    this.targetDocument = params.targetDocument ?? window.document;
     this.trailWriter = params.trailWriter;
     this.commandActivityTracker = new CommandActivityTracker(this.now);
   }
@@ -159,10 +169,13 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   }
 
   /**
-   * The entry type being observed, or `null` when the monitor is off or the runtime reports neither (iOS).
+   * The entry types being observed, none when the monitor is off or the runtime reports neither (iOS). With both,
+   * `longtask` counts only while the window is hidden.
+   *
+   * @returns The types.
    */
-  public getObservedEntryType(): FreezeEntryType | null {
-    return this.observedEntryType;
+  public getObservedEntryTypes(): readonly FreezeEntryType[] {
+    return this.observedEntryTypes;
   }
 
   public getPluginName(pluginId: string): null | string {
@@ -270,11 +283,11 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     return this.trailWriter;
   }
 
-  private onEntries(entries: readonly ObservedPerformanceEntry[], entryType: FreezeEntryType): void {
+  private onEntries(entries: readonly ObservedPerformanceEntry[], entryType: FreezeEntryType, shouldCount: (entry: ObservedPerformanceEntry) => boolean): void {
     const thresholdInMilliseconds = this.pluginSettingsComponent.settings.freezeThresholdInMilliseconds;
     const context = { activity: this.getActivity(), timeOrigin: this.now() - this.performanceNow() };
     for (const entry of entries) {
-      if (entry.duration < thresholdInMilliseconds) {
+      if (entry.duration < thresholdInMilliseconds || !shouldCount(entry)) {
         continue;
       }
 
@@ -304,19 +317,26 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
       return;
     }
 
-    const entryType = [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask].find((type) => api.supportedEntryTypes.includes(type));
-    if (entryType === undefined) {
-      return;
+    const entryTypes = [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask].filter((type) => api.supportedEntryTypes.includes(type));
+    const visibilityHistory = new VisibilityHistory(this.targetDocument.hidden);
+    this.registerDomEvent(this.targetDocument, 'visibilitychange', () => {
+      visibilityHistory.add(this.performanceNow(), this.targetDocument.hidden);
+    });
+
+    for (const entryType of entryTypes) {
+      const isCoveredByFrames = entryType === FreezeEntryType.LongTask && entryTypes.includes(FreezeEntryType.LongAnimationFrame);
+      const observer = api.create((entries) => {
+        this.onEntries(entries, entryType, (entry) => !isCoveredByFrames || visibilityHistory.isHiddenAt(entry.startTime));
+      });
+      observer.observe({ type: entryType });
+      this.register(() => {
+        observer.disconnect();
+      });
     }
 
-    const observer = api.create((entries) => {
-      this.onEntries(entries, entryType);
-    });
-    observer.observe({ type: entryType });
-    this.observedEntryType = entryType;
+    this.observedEntryTypes = entryTypes;
     this.register(() => {
-      observer.disconnect();
-      this.observedEntryType = null;
+      this.observedEntryTypes = [];
     });
   }
 

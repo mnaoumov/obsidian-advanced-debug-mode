@@ -33,18 +33,24 @@ export class FreezeHistoryModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
 
-    const entryType = this.freezeMonitorComponent.getObservedEntryType();
+    const entryTypes = this.freezeMonitorComponent.getObservedEntryTypes();
     const intro = contentEl.createEl('p');
-    if (entryType === null) {
+    if (entryTypes.length === 0) {
       intro.appendText('The freeze monitor is not running: it is off in the settings, or this device reports no long frames or tasks (iOS).');
     } else {
       intro.appendText('Observing ');
-      appendCodeBlock(intro, entryType);
-      intro.appendText(
-        entryType === FreezeEntryType.LongAnimationFrame
-          ? ' entries. Chromium names Obsidian\'s own scripts, but not plugin code, which shows as Not attributed; the activity column gives the last command.'
-          : ' entries, which give the duration only.'
-      );
+      if (entryTypes.includes(FreezeEntryType.LongAnimationFrame)) {
+        appendCodeBlock(intro, FreezeEntryType.LongAnimationFrame);
+        intro.appendText(' entries. Chromium names Obsidian\'s own scripts, but not plugin code, which shows as Not attributed; the activity column gives the last command.');
+        if (entryTypes.includes(FreezeEntryType.LongTask)) {
+          intro.appendText(' A hidden window renders no frames, so there the freezes come from ');
+          appendCodeBlock(intro, FreezeEntryType.LongTask);
+          intro.appendText(' entries, which give the duration only.');
+        }
+      } else {
+        appendCodeBlock(intro, FreezeEntryType.LongTask);
+        intro.appendText(' entries, which give the duration only.');
+      }
     }
 
     const trailFilePath = this.freezeMonitorComponent.getTrailFilePath();

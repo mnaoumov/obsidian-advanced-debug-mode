@@ -187,6 +187,21 @@ describe('Freeze profiler', () => {
     expect(notices.filter((text) => text.includes('blocked the window for'))).toHaveLength(1);
   });
 
+  it('should keep one notice, updated in place, when a culprit is named again', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+    // Next to no cooldown, so every segment names the probe again.
+    await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, freezeNoticeCooldownInMinutes: 0.01, memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
+    await installProbe('this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 300; while (performance.now() < end) {} }, 400));');
+
+    const notices = await pollInObsidian({
+      poll: pollNoticeTexts,
+      timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS * 2,
+      until: (texts) => texts.some((text) => text.includes('Named 3 times since'))
+    });
+    const blockedNotices = notices.filter((text) => text.includes('blocked the window for'));
+    expect(blockedNotices).toHaveLength(1);
+    expect(blockedNotices[0]?.split('blocked the window for')).toHaveLength(2);
+  });
+
   it('should show the garbage collection of a plugin that only allocates', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     await enableAdvancedDebugMode({ memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
     await installProbe(

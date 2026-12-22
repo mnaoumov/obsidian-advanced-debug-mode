@@ -16,7 +16,7 @@ import {
 } from './freeze-monitor.ts';
 
 interface OpenModalParams {
-  readonly entryType: FreezeEntryType | null;
+  readonly entryTypes: readonly FreezeEntryType[];
   readonly records: readonly FreezeRecord[];
   readonly trailFilePath: null | string;
 }
@@ -35,7 +35,7 @@ function openModal(params: OpenModalParams): FreezeHistoryModal {
     app: new App(),
     freezeMonitorComponent: castTo<FreezeMonitorComponent>({
       getHistory: () => params.records,
-      getObservedEntryType: () => params.entryType,
+      getObservedEntryTypes: () => params.entryTypes,
       getPluginName: (pluginId: string) => pluginId === 'known' ? 'Known' : null,
       getTrailFilePath: () => params.trailFilePath
     })
@@ -46,7 +46,7 @@ function openModal(params: OpenModalParams): FreezeHistoryModal {
 
 describe('FreezeHistoryModal', () => {
   it('should say when the monitor is not running and there are no freezes', () => {
-    const modal = openModal({ entryType: null, records: [], trailFilePath: null });
+    const modal = openModal({ entryTypes: [], records: [], trailFilePath: null });
 
     expect(modal.contentEl.textContent).toContain('The freeze monitor is not running');
     expect(modal.contentEl.textContent).toContain('No freezes yet.');
@@ -55,15 +55,23 @@ describe('FreezeHistoryModal', () => {
   });
 
   it('should say a long task gives the duration only, and name the trail', () => {
-    const modal = openModal({ entryType: FreezeEntryType.LongTask, records: [], trailFilePath: '/tmp/freeze-trail.jsonl' });
+    const modal = openModal({ entryTypes: [FreezeEntryType.LongTask], records: [], trailFilePath: '/tmp/freeze-trail.jsonl' });
 
     expect(modal.contentEl.textContent).toContain('longtask entries, which give the duration only.');
     expect(modal.contentEl.textContent).toContain('/tmp/freeze-trail.jsonl');
   });
 
+  it('should say the freezes of a hidden window come from long tasks where both are reported', () => {
+    const both = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask], records: [], trailFilePath: null });
+    expect(both.contentEl.textContent).toContain('A hidden window renders no frames, so there the freezes come from longtask entries, which give the duration only.');
+
+    const framesOnly = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame], records: [], trailFilePath: null });
+    expect(framesOnly.contentEl.textContent).not.toContain('longtask');
+  });
+
   it('should list the freezes newest first, with their attribution', () => {
     const modal = openModal({
-      entryType: FreezeEntryType.LongAnimationFrame,
+      entryTypes: [FreezeEntryType.LongAnimationFrame],
       records: [createRecord(0, 300), createRecord(1000, 1500)],
       trailFilePath: null
     });

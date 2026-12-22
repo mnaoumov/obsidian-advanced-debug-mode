@@ -1,3 +1,5 @@
+import type { InteropElectronModule } from '@obsidian-typings/obsidian-public-latest';
+
 import {
   existsSync,
   mkdtempSync,
@@ -16,6 +18,12 @@ import {
   it
 } from 'vitest';
 
+// The Electron `BrowserWindow` members the test calls.
+interface ElectronWindow {
+  readonly hide: () => void;
+  readonly showInactive: () => void;
+}
+
 interface TrailAttribution {
   readonly source: string;
 }
@@ -24,28 +32,62 @@ interface TrailRecord {
   readonly attributions: readonly TrailAttribution[];
   readonly durationInMilliseconds: number;
   readonly entryType: string;
+  readonly time: string;
 }
 
 const FREEZE_TIMEOUT_IN_MILLISECONDS = 30_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 120_000;
 // Far above the 200 ms default threshold, so the probe's freeze is recorded however the frame boundaries fall.
 const PROBE_FREEZE_IN_MILLISECONDS = 400;
+const SETTLE_IN_MILLISECONDS = 1000;
+const START_TOLERANCE_IN_MILLISECONDS = 200;
+
+// Blocks the renderer in a timer of its own, once the window has the wanted state, and returns when that started.
+async function freezeWindow(isHidden: boolean): Promise<number> {
+  return evalInObsidian({
+    async callback({ durationInMilliseconds, shouldHide }): Promise<number> {
+      const browserWindow = (window.electron as Partial<InteropElectronModule> | undefined)?.remote?.getCurrentWindow() as ElectronWindow | undefined;
+      if (shouldHide) {
+        browserWindow?.hide();
+      } else {
+        browserWindow?.showInactive();
+      }
+      while (document.hidden !== shouldHide) {
+        await sleep(20);
+      }
+      // Past the frames the change itself causes.
+      await sleep(500);
+      return new Promise((resolve) => {
+        window.setTimeout(() => {
+          const startTimestamp = Date.now();
+          const end = performance.now() + durationInMilliseconds;
+          while (performance.now() < end) {
+            // Keep the window busy.
+          }
+          resolve(startTimestamp);
+        }, 0);
+      });
+    },
+    input: { durationInMilliseconds: PROBE_FREEZE_IN_MILLISECONDS, shouldHide: isHidden }
+  });
+}
+
+function readTrail(folder: string): TrailRecord[] {
+  const trailPath = join(folder, 'freeze-trail.jsonl');
+  // The freeze profiler writes its own `cpu-profile` lines into the same trail.
+  return existsSync(trailPath)
+    ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord).filter((record) => record.entryType !== 'cpu-profile')
+    : [];
+}
 
 // What only the real renderer can show: that Obsidian's Chromium reports `long-animation-frame`, that a plugin's busy
 // timer is recorded as a freeze in the status bar and the trail, and what its attribution reads. Chromium drops the
 // script entries of `plugin:<id>` code, so the freeze shows as Not attributed; should a later Chromium name the plugin,
-// this test fails and the setting text and docs need updating.
+// this test fails and the setting text and docs need updating. And that a hidden window reports no frames, only the long
+// task, so its freeze is recorded from that, while a visible window's freeze is recorded once, from its frame.
 describe('Freeze monitor', () => {
   it('should record a plugin timer that blocks the renderer', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     const folder = mkdtempSync(join(tmpdir(), 'adm-freeze-it-'));
-    const trailPath = join(folder, 'freeze-trail.jsonl');
-
-    function readTrail(): TrailRecord[] {
-      // The freeze profiler writes its own `cpu-profile` lines into the same trail.
-      return existsSync(trailPath)
-        ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord).filter((record) => record.entryType !== 'cpu-profile')
-        : [];
-    }
 
     try {
       await evalInObsidian({
@@ -78,10 +120,10 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
         poll: () => document.querySelector('.advanced-debug-mode-freeze-status')?.textContent ?? '',
         timeoutInMilliseconds: FREEZE_TIMEOUT_IN_MILLISECONDS,
         // The status bar is read before the trail, so both must show the freeze in the same round.
-        until: (polledText) => polledText.includes('longest') && readTrail().some((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS)
+        until: (polledText) => polledText.includes('longest') && readTrail(folder).some((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS)
       });
 
-      const probeRecord = readTrail().find((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS);
+      const probeRecord = readTrail(folder).find((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS);
       expect(statusBarText).toMatch(/^Freezes: \d+, longest \d/);
       expect(probeRecord?.entryType).toBe('long-animation-frame');
       expect(probeRecord?.attributions[0]?.source).toBe('Not attributed');
@@ -91,6 +133,55 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
           const probeId = 'advanced-debug-mode-freeze-probe';
           await app.plugins.disablePlugin(probeId);
           await app.vault.adapter.rmdir(`${app.vault.configDir}/plugins/${probeId}`, true);
+          await app.plugins.getPlugin('advanced-debug-mode')?.saveData({});
+          await app.plugins.disablePlugin('advanced-debug-mode');
+          await app.plugins.enablePlugin('advanced-debug-mode');
+        }
+      });
+      rmSync(folder, { force: true, recursive: true });
+    }
+  });
+
+  it('should record a freeze of a hidden window from its long task, and one of a visible window once', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'adm-freeze-it-'));
+
+    function readRecordsStartedAt(timestamp: number): TrailRecord[] {
+      return readTrail(folder).filter((record) => Math.abs(Date.parse(record.time) - timestamp) < START_TOLERANCE_IN_MILLISECONDS && record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS);
+    }
+
+    try {
+      await evalInObsidian({
+        async callback({ app, folder: diagnosticsFolder }): Promise<void> {
+          await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
+            memoryDiagnosticsFolder: diagnosticsFolder,
+            shouldMonitorFreezes: true,
+            shouldProfileFreezes: false
+          });
+          await app.plugins.disablePlugin('advanced-debug-mode');
+          await app.plugins.enablePlugin('advanced-debug-mode');
+        },
+        input: { folder }
+      });
+
+      for (const isHidden of [true, false]) {
+        const startTimestamp = await freezeWindow(isHidden);
+        await pollInObsidian({
+          poll: () => document.title,
+          timeoutInMilliseconds: FREEZE_TIMEOUT_IN_MILLISECONDS,
+          until: () => readRecordsStartedAt(startTimestamp).length > 0
+        });
+        // The other entry type, if it were counted too, would come right after.
+        await new Promise((resolve) => {
+          setTimeout(resolve, SETTLE_IN_MILLISECONDS);
+        });
+        const records = readRecordsStartedAt(startTimestamp);
+        expect(records.map((record) => record.entryType)).toEqual([isHidden ? 'longtask' : 'long-animation-frame']);
+        expect(records[0]?.attributions[0]?.source).toBe('Not attributed');
+      }
+    } finally {
+      await evalInObsidian({
+        async callback({ app }): Promise<void> {
+          ((window.electron as Partial<InteropElectronModule> | undefined)?.remote?.getCurrentWindow() as ElectronWindow | undefined)?.showInactive();
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({});
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
