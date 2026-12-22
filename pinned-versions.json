@@ -23,13 +23,6 @@
       "expect": "17.10.3",
       "manualCheck": "Remove the override when sdl declares an eslint-plugin-n of 17.22 or later. Re-run npm audit and lint."
     },
-    "@mnaoumov/obsidian-lib": {
-      "section": "dependencies",
-      "why": "Held at ~13.2.0 rather than a caret, so update-npm-deps.ps1 does not float it to 14: @mnaoumov/obsidian-dev-toolkit (16.3.0, its latest on 2026-12-21) peer-requires obsidian-lib up to ^13.0.0, and npm refuses the tree with lib 14 in it. This plugin needs nothing from 14.",
-      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@mnaoumov/obsidian-dev-toolkit/package.json','utf8')).peerDependencies['@mnaoumov/obsidian-lib'])\"",
-      "expect": "^6.0.0 || ^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0 || ^12.0.0 || ^13.0.0",
-      "manualCheck": "When obsidian-dev-toolkit peer-accepts ^14.0.0, put the range back to a caret, let the sweep float it, and delete this entry."
-    },
     "@puppeteer/browsers": {
       "section": "overrides",
       "why": "Clears GHSA-jmr9-qjv8-65gv (extract-zip unvalidated symlink path traversal, 8 high advisories) and nothing else. extract-zip is vulnerable at every published version, so there is no patched version to override it to, and the direct dependency cannot be bumped either: obsidian-integration-testing is already latest and pins webdriverio, and even the newest webdriverio still reaches extract-zip through @wdio/utils -> @puppeteer/browsers ^2.x. @puppeteer/browsers@3 replaced extract-zip with modern-tar, so forcing 3.x on @wdio/utils - the only consumer left on 2.x - removes the subtree entirely. It also dedupes: puppeteer-core already brings 3.2.0 into this tree, so the override collapses two copies into one rather than adding anything. The major bump is safe because @wdio/utils imports only install, canDownload, resolveBuildId, detectBrowserPlatform, Browser, ChromeReleaseChannel, computeExecutablePath and the InstallOptions type, all still exported by 3.x with compatible signatures, and both packages are ESM-only. NEVER take the `npm audit fix --force` remedy here: it downgrades obsidian-integration-testing from 10.x to 1.1.2.",
@@ -64,13 +57,6 @@
       "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/micromark-extension-math/package.json','utf8')).dependencies.katex)\"",
       "expect": "^0.16.0",
       "manualCheck": "The check reads the range micromark-extension-math declares. When it admits 0.18.2 or later the override and this entry can both go."
-    },
-    "obsidian-integration-testing": {
-      "section": "devDependencies",
-      "why": "Held on 18.4 (tilde) so the sweep does not float it to 19.0.0, which npm cannot resolve: @mnaoumov/obsidian-lib 13.2.0 peers on obsidian-integration-testing ^18.1.0 only, and obsidian-lib 14 (which admits 19) is excluded by @mnaoumov/obsidian-dev-toolkit 16.3.0's peer range. The toolkit itself admits ^19.0.0 since 16.x. A 2026-12-16 float to ^19.0.0 left the lock in a state the sweep refuses, so it was put back on 2026-12-21.",
-      "check": "node -e \"const fs=require('node:fs');for(const p of ['@mnaoumov/obsidian-dev-toolkit','@mnaoumov/obsidian-lib'])console.log(JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json','utf8')).peerDependencies['obsidian-integration-testing'])\"",
-      "expect": "^17.8.0 || ^18.0.0 || ^19.0.0\n^18.1.0",
-      "manualCheck": "Go back to a caret range, and float to ^19, together with obsidian-lib 14, once obsidian-dev-toolkit peer-accepts obsidian-lib ^14.0.0. Re-run the sweep and the integration suites."
     },
     "parse5": {
       "section": "overrides",

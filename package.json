@@ -52,14 +52,14 @@
     "css-what": "^8.1.0",
     "deepmerge-ts": "^8.0.3",
     "eslint": "$eslint",
-    "glob": "^15.0.9",
+    "glob": "^15.0.10",
     "katex": "^0.19.1",
     "parse5": "^8.1.1",
     "type-fest": "$type-fest",
     "typescript": "$typescript"
   },
   "dependencies": {
-    "@mnaoumov/obsidian-lib": "~13.2.0",
+    "@mnaoumov/obsidian-lib": "^14.1.0",
     "@mnaoumov/typescript-lib": "^4.2.1"
   },
   "devDependencies": {
@@ -70,7 +70,7 @@
     "@mnaoumov/obsidian-dev-toolkit": "^16.5.0",
     "@mnaoumov/typescript-dev-toolkit": "^15.6.0",
     "@mnaoumov/typescript-test-toolkit": "^1.2.0",
-    "@obsidian-typings/obsidian-public-latest": "^6.66.0",
+    "@obsidian-typings/obsidian-public-latest": "^6.67.0",
     "@resvg/resvg-js": "^2.6.2",
     "@total-typescript/ts-reset": "^0.6.1",
     "@tsconfig/strictest": "^2.0.9",
@@ -86,7 +86,7 @@
     "jsdom": "^31.3.0",
     "nano-staged": "^1.0.2",
     "obsidian": "^1.16.0",
-    "obsidian-integration-testing": "~18.4.0",
+    "obsidian-integration-testing": "^19.0.0",
     "obsidian-test-mocks": "^9.0.0",
     "satori": "^0.67.1",
     "satteri": "~0.11.7",
