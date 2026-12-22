@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 1.20.0
+
+This release has 1 new feature and 3 documentation changes. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **stall-capture:** keep a health file that tells a script outside Obsidian whether the window is stuck
+
+### Documentation
+
+- **changelog:** link issue references
+- **readme:** link the CPU profile, performance report and startup bisect guides
+- **demo-vault:** keep the welcome line out of the docs site
+
 ## 1.19.0
 
 This release has 10 new features, 1 fix, 1 improvement and 2 documentation changes. 4 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
