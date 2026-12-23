@@ -1,5 +1,6 @@
 import type { App } from 'obsidian';
 
+import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { Modal } from 'obsidian';
 
@@ -63,7 +64,8 @@ export class StartupBisectStartModal extends Modal {
       const label = list.createEl('label');
       const checkbox = label.createEl('input', { type: 'checkbox' });
       checkbox.checked = true;
-      label.appendText(` ${this.startupBisectComponent.getPluginName(pluginId)}`);
+      label.appendText(' ');
+      appendCodeBlock(label, this.startupBisectComponent.getPluginName(pluginId));
       list.createEl('br');
       checkboxes.set(pluginId, checkbox);
     }

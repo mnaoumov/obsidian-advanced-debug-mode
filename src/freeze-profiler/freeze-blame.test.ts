@@ -11,9 +11,10 @@ import type {
 } from './freeze-profile.ts';
 
 import {
+  appendFreezeCulprit,
+  appendShare,
   BlockedNoticeLog,
   BlockedTimeWindow,
-  formatBlockedNoticeText,
   formatFreezeCulprit,
   formatFreezeProfileReport,
   formatFreezeProfileSummary,
@@ -25,8 +26,17 @@ import {
 const START = Date.UTC(2026, 11, 14, 16, 0, 0);
 const PLUGIN = { kind: 'plugin', pluginId: 'vault-caretaker' } as const;
 
+function getCodeTexts(element: HTMLElement): string[] {
+  return [...element.querySelectorAll('code')].map((codeEl) => codeEl.textContent);
+}
+
 function getPluginName(pluginId: string): null | string {
   return pluginId === 'vault-caretaker' ? 'Vault Caretaker' : null;
+}
+
+function renderLines(log: BlockedNoticeLog, containerEl = createDiv()): string[] {
+  log.renderLines(containerEl, 60_000, getPluginName);
+  return [...containerEl.children].map((lineEl) => lineEl.textContent);
 }
 
 const SHARE: FreezeCulpritShare = {
@@ -96,16 +106,25 @@ describe('BlockedNoticeLog', () => {
     const log = new BlockedNoticeLog();
     log.add({ culprit: PLUGIN, timeInMilliseconds: 38_000 }, START);
     log.add({ culprit: { kind: 'obsidian' }, timeInMilliseconds: 12_000 }, START + MINUTE);
-    expect(log.getLines(60_000, getPluginName)).toEqual([
+    const containerEl = createDiv();
+    expect(renderLines(log, containerEl)).toEqual([
       `${new Date(START + MINUTE).toLocaleTimeString()}: Obsidian blocked the window for 12 of the last 60 s.`,
-      `${new Date(START).toLocaleTimeString()}: Vault Caretaker (vault-caretaker) blocked the window for 38 of the last 60 s.`
+      `${new Date(START).toLocaleTimeString()}: Vault Caretaker blocked the window for 38 of the last 60 s.`
     ]);
 
     log.add({ culprit: PLUGIN, timeInMilliseconds: 20_000 }, START + 2 * MINUTE);
-    expect(log.getLines(60_000, getPluginName)).toEqual([
-      `${new Date(START + 2 * MINUTE).toLocaleTimeString()}: Vault Caretaker (vault-caretaker) blocked the window for 20 of the last 60 s. Named 2 times since ${new Date(START).toLocaleTimeString()}.`,
+    // Rendered into the same element, so the old lines are replaced.
+    expect(renderLines(log, containerEl)).toEqual([
+      `${new Date(START + 2 * MINUTE).toLocaleTimeString()}: Vault Caretaker blocked the window for 20 of the last 60 s. Named 2 times since ${new Date(START).toLocaleTimeString()}.`,
       `${new Date(START + MINUTE).toLocaleTimeString()}: Obsidian blocked the window for 12 of the last 60 s.`
     ]);
+    expect(getCodeTexts(containerEl)).toEqual(['Vault Caretaker']);
+  });
+
+  it('should give a time that is not a whole number of seconds one digit', () => {
+    const log = new BlockedNoticeLog();
+    log.add({ culprit: PLUGIN, timeInMilliseconds: 12_345 }, START);
+    expect(renderLines(log)[0]).toContain('Vault Caretaker blocked the window for 12.3 of the last 60 s.');
   });
 
   it('should count the culprits past the latest five', () => {
@@ -113,7 +132,7 @@ describe('BlockedNoticeLog', () => {
     for (let index = 0; index < 7; index++) {
       log.add({ culprit: { kind: 'plugin', pluginId: `plugin-${String(index)}` }, timeInMilliseconds: 10_000 }, START);
     }
-    const lines = log.getLines(60_000, getPluginName);
+    const lines = renderLines(log);
     expect(lines).toHaveLength(6);
     expect(lines[0]).toContain('plugin-6');
     expect(lines[5]).toBe('And 2 more before.');
@@ -141,14 +160,31 @@ describe('formatFreezeCulprit', () => {
   });
 });
 
-describe('formatBlockedNoticeText', () => {
-  it('should say how long of the window the culprit blocked', () => {
-    expect(formatBlockedNoticeText({ culprit: PLUGIN, timeInMilliseconds: 38_000 }, 60_000, getPluginName)).toBe(
-      'Vault Caretaker (vault-caretaker) blocked the window for 38 of the last 60 s.'
-    );
-    expect(formatBlockedNoticeText({ culprit: PLUGIN, timeInMilliseconds: 12_345 }, 60_000, getPluginName)).toBe(
-      'Vault Caretaker (vault-caretaker) blocked the window for 12.3 of the last 60 s.'
-    );
+describe('appendFreezeCulprit', () => {
+  it('should show a plugin as code, by its id only when it has no name, and the rest as text', () => {
+    const element = createDiv();
+    appendFreezeCulprit(element, PLUGIN, getPluginName);
+    element.appendText(' ');
+    appendFreezeCulprit(element, { kind: 'plugin', pluginId: 'gone' }, getPluginName);
+    element.appendText(' ');
+    appendFreezeCulprit(element, { kind: 'obsidian' }, getPluginName);
+    element.appendText(' ');
+    appendFreezeCulprit(element, { kind: 'garbageCollector' }, getPluginName);
+    element.appendText(' ');
+    appendFreezeCulprit(element, { kind: 'other' }, getPluginName);
+
+    expect(getCodeTexts(element)).toEqual(['Vault Caretaker', 'gone']);
+    expect(element.textContent).toBe('Vault Caretaker gone Obsidian Garbage collection Other scripts');
+  });
+});
+
+describe('appendShare', () => {
+  it('should give the plugin as code and the same numbers as the plain text', () => {
+    const element = createDiv();
+    appendShare(element, SHARE, 8000, getPluginName);
+
+    expect(getCodeTexts(element)).toEqual(['Vault Caretaker']);
+    expect(element.textContent).toBe('Vault Caretaker 7.4 s, 93% (garbage collection 1.2 s)');
   });
 });
 

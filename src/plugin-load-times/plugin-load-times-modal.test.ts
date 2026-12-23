@@ -88,6 +88,7 @@ describe('PluginLoadTimesModal', () => {
       ['Beta', '2.0.0', '2 KB', '12 ms', '18 ms', '30 ms', '75%'],
       ['Alpha', '1.0.0', '', '', '', '10 ms', '25%']
     ]);
+    expect([...modal.contentEl.querySelectorAll(':scope td code')].map((codeEl) => codeEl.textContent)).toEqual(['Beta', 'Alpha']);
   });
 
   it('should name the delays and the plugins that could not be measured', () => {
@@ -138,6 +139,7 @@ describe('PluginLoadTimesModal', () => {
       ['SECOND', '4 ms', '30 ms', '34 ms'],
       ['FIRST', '', '', '12 ms']
     ]);
+    expect([...modal.contentEl.querySelectorAll(':scope td code')].map((codeEl) => codeEl.textContent)).toEqual(['Beta', 'Alpha', 'SECOND', 'FIRST']);
   });
 
   it('should list min, median and max per plugin over the recorded startups', () => {
@@ -158,6 +160,7 @@ describe('PluginLoadTimesModal', () => {
       ['LINTER', '3', '180 ms', '200 ms', '2900 ms', '90 ms', '1460 ms'],
       ['OLD', '1', '10 ms', '10 ms', '10 ms', '', '']
     ]);
+    expect([...modal.contentEl.querySelectorAll(':scope td code')].map((codeEl) => codeEl.textContent)).toEqual(['Beta', 'Alpha', 'LINTER', 'OLD']);
   });
 
   it('should leave the statistics out when the history is empty', () => {

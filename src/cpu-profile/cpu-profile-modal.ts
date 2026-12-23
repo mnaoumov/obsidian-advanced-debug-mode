@@ -73,7 +73,7 @@ export class CpuProfileModal extends Modal {
     const body = table.createEl('tbody');
     for (const row of summary.rows) {
       const tableRow = body.createEl('tr');
-      tableRow.createEl('td', { text: this.getRowName(row) });
+      this.appendRowName(tableRow.createEl('td'), row);
       tableRow.createEl('td', { text: formatMilliseconds(row.selfTimeInMilliseconds) });
       const share = summary.busyTimeInMilliseconds > 0 ? row.selfTimeInMilliseconds / summary.busyTimeInMilliseconds * PERCENT : 0;
       tableRow.createEl('td', { text: `${share.toFixed(0)}%` });
@@ -81,22 +81,27 @@ export class CpuProfileModal extends Modal {
     }
   }
 
-  private getRowName(row: CpuProfileRow): string {
+  private appendRowName(cell: HTMLElement, row: CpuProfileRow): void {
     switch (row.kind) {
       case 'garbageCollector': {
-        return 'Garbage collection';
+        cell.appendText('Garbage collection');
+        break;
       }
       case 'obsidian': {
-        return 'Obsidian';
+        cell.appendText('Obsidian');
+        break;
       }
       case 'plugin': {
-        return this.cpuProfileComponent.getPluginName(row.pluginId);
+        appendCodeBlock(cell, this.cpuProfileComponent.getPluginName(row.pluginId));
+        break;
       }
       case 'program': {
-        return 'Browser and V8 internals';
+        cell.appendText('Browser and V8 internals');
+        break;
       }
       default: {
-        return 'Other scripts';
+        cell.appendText('Other scripts');
+        break;
       }
     }
   }

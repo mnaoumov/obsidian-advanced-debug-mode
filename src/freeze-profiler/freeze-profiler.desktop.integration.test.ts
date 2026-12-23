@@ -182,9 +182,13 @@ describe('Freeze profiler', () => {
     const notices = await pollInObsidian({
       poll: pollNoticeTexts,
       timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS,
-      until: (texts) => texts.some((text) => text.includes(`${PROBE_NAME} (${PROBE_ID}) blocked the window for`))
+      until: (texts) => texts.some((text) => text.includes(`${PROBE_NAME} blocked the window for`))
     });
     expect(notices.filter((text) => text.includes('blocked the window for'))).toHaveLength(1);
+    const codeTexts = await evalInObsidian({
+      callback: (): string[] => [...document.querySelectorAll('.notice .markdown-rendered.code > code')].map((codeEl) => codeEl.textContent)
+    });
+    expect(codeTexts).toContain(PROBE_NAME);
   });
 
   it('should keep one notice, updated in place, when a culprit is named again', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {

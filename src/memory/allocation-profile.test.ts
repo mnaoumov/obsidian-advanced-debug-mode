@@ -7,7 +7,8 @@ import {
 import type { SamplingHeapProfileNode } from './allocation-profile.ts';
 
 import {
-  formatAllocationCulpritNoticeText,
+  appendAllocationCulpritNoticeText,
+  appendAllocationSummary,
   formatAllocationSummary,
   getAllocationCulprit,
   getPluginIdFromScriptUrl,
@@ -93,6 +94,24 @@ describe('formatAllocationSummary', () => {
   });
 });
 
+describe('appendAllocationSummary', () => {
+  it('should name a plugin as code, by its id only when it has no name', () => {
+    const totals = [{ bytes: 60, source: 'plugin:a' }, { bytes: 30, source: 'Obsidian' }, { bytes: 10, source: 'plugin:b' }];
+    const element = createDiv();
+    appendAllocationSummary(element, { formatBytes, getPluginName: (pluginId) => pluginId === 'a' ? 'Plugin A' : null, limit: 3, totals });
+
+    expect(element.textContent).toBe('Plugin A 60 B (60%), Obsidian 30 B (30%), b 10 B (10%)');
+    expect([...element.querySelectorAll('code')].map((codeEl) => codeEl.textContent)).toEqual(['Plugin A', 'b']);
+  });
+
+  it('should say when nothing was sampled', () => {
+    const element = createDiv();
+    appendAllocationSummary(element, { formatBytes, getPluginName: () => null, limit: 3, totals: [] });
+
+    expect(element.textContent).toBe('nothing sampled');
+  });
+});
+
 describe('getAllocationCulprit', () => {
   it('should name another plugin that holds at least half of the sampled bytes', () => {
     expect(getAllocationCulprit([{ bytes: 50, source: 'plugin:busy' }, { bytes: 50, source: 'Obsidian' }], 'own')).toEqual({ bytes: 50, pluginId: 'busy', share: 0.5 });
@@ -108,16 +127,19 @@ describe('getAllocationCulprit', () => {
   });
 });
 
-describe('formatAllocationCulpritNoticeText', () => {
+describe('appendAllocationCulpritNoticeText', () => {
   const culprit = { bytes: 2048, pluginId: 'busy', share: 0.625 };
 
   it('should name the plugin, its share, its bytes and the window', () => {
-    expect(formatAllocationCulpritNoticeText({ culprit, formatBytes, getPluginName: () => 'Busy', windowInMilliseconds: 14 * 60_000 }))
-      .toBe('Busy allocated 63% (2048 B) of the memory sampled over the last 14 min.');
+    const element = createDiv();
+    appendAllocationCulpritNoticeText(element, { culprit, formatBytes, getPluginName: () => 'Busy', windowInMilliseconds: 14 * 60_000 });
+    expect(element.querySelector('code')?.textContent).toBe('Busy');
+    expect(element.textContent).toBe('Busy allocated 63% (2048 B) of the memory sampled over the last 14 min.');
   });
 
   it('should fall back to the plugin id, and never say less than 1 min', () => {
-    expect(formatAllocationCulpritNoticeText({ culprit, formatBytes, getPluginName: () => null, windowInMilliseconds: 0 }))
-      .toBe('busy allocated 63% (2048 B) of the memory sampled over the last 1 min.');
+    const element = createDiv();
+    appendAllocationCulpritNoticeText(element, { culprit, formatBytes, getPluginName: () => null, windowInMilliseconds: 0 });
+    expect(element.textContent).toBe('busy allocated 63% (2048 B) of the memory sampled over the last 1 min.');
   });
 });

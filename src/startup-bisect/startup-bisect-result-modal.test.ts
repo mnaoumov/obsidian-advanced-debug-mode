@@ -24,7 +24,7 @@ function openResultModal(result: Partial<StartupBisectResult>): StartupBisectRes
       rounds: [
         { disabledPluginIds: ['gamma'], isSlow: false, pluginLoadTimesInMilliseconds: {}, startupTimeInMilliseconds: 900, timestamp: 1 },
         { disabledPluginIds: ['beta'], isSlow: true, pluginLoadTimesInMilliseconds: { gamma: 1500 }, startupTimeInMilliseconds: 2800, timestamp: 1 },
-        { disabledPluginIds: ['alpha'], isSlow: true, pluginLoadTimesInMilliseconds: { gamma: 1700 }, startupTimeInMilliseconds: 2900, timestamp: 1 }
+        { disabledPluginIds: ['alpha', 'delta'], isSlow: true, pluginLoadTimesInMilliseconds: { gamma: 1700 }, startupTimeInMilliseconds: 2900, timestamp: 1 }
       ],
       startTimestamp: 1,
       thresholdInMilliseconds: 2000,
@@ -49,8 +49,9 @@ describe('StartupBisectResultModal', () => {
       ['Before the bisect', 'None', '3000 ms', 'Slow'],
       ['1', 'Name of gamma', '900 ms', 'Fast'],
       ['2', 'Name of beta', '2800 ms', 'Slow'],
-      ['3', 'Name of alpha', '2900 ms', 'Slow']
+      ['3', 'Name of alpha, Name of delta', '2900 ms', 'Slow']
     ]);
+    expect([...modal.contentEl.querySelectorAll(':scope td code')].map((codeEl) => codeEl.textContent)).toEqual(['Name of gamma', 'Name of beta', 'Name of alpha', 'Name of delta']);
   });
 
   it('should explain the outcomes without a culprit', () => {

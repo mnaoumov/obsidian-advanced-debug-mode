@@ -1,5 +1,9 @@
-// Pure helpers that turn analyzed segments into what the user sees: the blocked time per culprit over the last
-// minute, whether to show a notice, and the texts of the notice, the trail line and the copied report.
+// Helpers that turn analyzed segments into what the user sees: the blocked time per culprit over the last minute,
+// whether to show a notice, and the texts of the notice, the trail line and the copied report. The `append...` ones
+// build what the app shows, with a plugin's name as code and no id; the `format...` ones give plain text with the id,
+// which an issue or the trail needs.
+
+import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 
 import type {
   FreezeCulprit,
@@ -99,22 +103,27 @@ export class BlockedNoticeLog {
   }
 
   /**
-   * The lines of the notice, the latest culprit first.
+   * Renders the lines of the notice, the latest culprit first, in place of what the element holds.
    *
+   * @param containerEl - The element the lines go in, a `div` each.
    * @param windowInMilliseconds - The window.
    * @param getPluginName - Gives a plugin id its name.
-   * @returns The lines.
    */
-  public getLines(windowInMilliseconds: number, getPluginName: GetPluginName): string[] {
+  public renderLines(containerEl: HTMLElement, windowInMilliseconds: number, getPluginName: GetPluginName): void {
+    containerEl.empty();
     const entries = [...this.entries.values()].reverse();
-    const lines = entries.slice(0, MAX_NOTICE_CULPRITS).map(({ count, firstTimestamp, lastTimestamp, total }) => {
-      const repeated = count > 1 ? ` Named ${String(count)} times since ${formatTime(firstTimestamp)}.` : '';
-      return `${formatTime(lastTimestamp)}: ${formatBlockedNoticeText(total, windowInMilliseconds, getPluginName)}${repeated}`;
-    });
-    if (entries.length > MAX_NOTICE_CULPRITS) {
-      lines.push(`And ${String(entries.length - MAX_NOTICE_CULPRITS)} more before.`);
+    for (const { count, firstTimestamp, lastTimestamp, total } of entries.slice(0, MAX_NOTICE_CULPRITS)) {
+      const lineEl = containerEl.createDiv();
+      lineEl.appendText(`${formatTime(lastTimestamp)}: `);
+      appendFreezeCulprit(lineEl, total.culprit, getPluginName);
+      lineEl.appendText(` blocked the window for ${formatSeconds(total.timeInMilliseconds)} of the last ${formatSeconds(windowInMilliseconds)} s.`);
+      if (count > 1) {
+        lineEl.appendText(` Named ${String(count)} times since ${formatTime(firstTimestamp)}.`);
+      }
     }
-    return lines;
+    if (entries.length > MAX_NOTICE_CULPRITS) {
+      containerEl.createDiv({ text: `And ${String(entries.length - MAX_NOTICE_CULPRITS)} more before.` });
+    }
   }
 }
 
@@ -195,19 +204,35 @@ export class NoticeCooldown {
 }
 
 /**
- * The notice text.
+ * Names a culprit in the app: a plugin by its name as code, or by its id when it is not installed; the rest as text.
  *
- * @param total - The culprit with the most blocked time.
- * @param windowInMilliseconds - The window.
- * @param getPluginName - Gives a plugin id its name.
- * @returns `<name> blocked the window for 38 of the last 60 s`.
+ * @param element - The element to append to.
+ * @param culprit - The culprit.
+ * @param getPluginName - Gives a plugin id its name, or `null` for a plugin that is not installed.
  */
-export function formatBlockedNoticeText(total: BlockedTimeTotal, windowInMilliseconds: number, getPluginName: GetPluginName): string {
-  return `${formatFreezeCulprit(total.culprit, getPluginName)} blocked the window for ${formatSeconds(total.timeInMilliseconds)} of the last ${formatSeconds(windowInMilliseconds)} s.`;
+export function appendFreezeCulprit(element: DocumentFragment | HTMLElement, culprit: FreezeCulprit, getPluginName: GetPluginName): void {
+  if (culprit.kind === 'plugin') {
+    appendCodeBlock(element, getPluginName(culprit.pluginId) ?? culprit.pluginId);
+  } else {
+    element.appendText(formatFreezeCulprit(culprit, getPluginName));
+  }
 }
 
 /**
- * Names a culprit.
+ * One culprit's share of a segment, as {@link formatShare} gives it, with the plugin's name as code and without its id.
+ *
+ * @param element - The element to append to.
+ * @param share - The share.
+ * @param blockedTimeInMilliseconds - The segment's blocked time.
+ * @param getPluginName - Gives a plugin id its name.
+ */
+export function appendShare(element: DocumentFragment | HTMLElement, share: FreezeCulpritShare, blockedTimeInMilliseconds: number, getPluginName: GetPluginName): void {
+  appendFreezeCulprit(element, share.culprit, getPluginName);
+  element.appendText(` ${formatShareTime(share, blockedTimeInMilliseconds)}`);
+}
+
+/**
+ * Names a culprit in plain text, with the id, for the copied report and the trail.
  *
  * @param culprit - The culprit.
  * @param getPluginName - Gives a plugin id its name, or `null` for a plugin that is not installed.
@@ -322,17 +347,21 @@ export function formatFreezeProfileTrailLine(record: FreezeProfileRecord, getPlu
  * @returns `Vault Caretaker (vault-caretaker) 7.4 s, 82% (garbage collection 1.2 s)`.
  */
 export function formatShare(share: FreezeCulpritShare, blockedTimeInMilliseconds: number, getPluginName: GetPluginName): string {
-  const time = getShareTime(share);
-  const percent = blockedTimeInMilliseconds > 0 ? Math.round(time / blockedTimeInMilliseconds * PERCENT) : 0;
-  const garbageCollection = share.garbageCollectionInMilliseconds > 0 && share.culprit.kind !== 'garbageCollector'
-    ? ` (garbage collection ${formatSeconds(share.garbageCollectionInMilliseconds)} s)`
-    : '';
-  return `${formatFreezeCulprit(share.culprit, getPluginName)} ${formatSeconds(time)} s, ${String(percent)}%${garbageCollection}`;
+  return `${formatFreezeCulprit(share.culprit, getPluginName)} ${formatShareTime(share, blockedTimeInMilliseconds)}`;
 }
 
 function formatSeconds(milliseconds: number): string {
   const seconds = milliseconds / MILLISECONDS_IN_SECOND;
   return Number.isSafeInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+}
+
+function formatShareTime(share: FreezeCulpritShare, blockedTimeInMilliseconds: number): string {
+  const time = getShareTime(share);
+  const percent = blockedTimeInMilliseconds > 0 ? Math.round(time / blockedTimeInMilliseconds * PERCENT) : 0;
+  const garbageCollection = share.garbageCollectionInMilliseconds > 0 && share.culprit.kind !== 'garbageCollector'
+    ? ` (garbage collection ${formatSeconds(share.garbageCollectionInMilliseconds)} s)`
+    : '';
+  return `${formatSeconds(time)} s, ${String(percent)}%${garbageCollection}`;
 }
 
 function formatTime(timestamp: number): string {

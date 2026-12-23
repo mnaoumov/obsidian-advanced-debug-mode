@@ -2,6 +2,7 @@ import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/pl
 import type { App } from 'obsidian';
 
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
+import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import {
   invokeAsyncSafely,
   setTimeoutAsync
@@ -17,7 +18,8 @@ import type {
 
 import { CommandActivityTracker } from '../diagnostics/command-activity.ts';
 import {
-  formatAllocationCulpritNoticeText,
+  appendAllocationCulpritNoticeText,
+  appendAllocationSummary,
   formatAllocationSummary,
   getAllocationCulprit,
   summarizeAllocationsBySource
@@ -275,7 +277,11 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       this.appendTrail(this.readSample(), `allocations ${filePath}: ${summary}`);
       console.warn(`Allocations by source, written to ${filePath}`, totals.map((total) => ({ allocated: formatBytes(total.bytes), source: total.source })));
       if (reason === 'manual') {
-        this.pluginNoticeComponent.showNotice(`Allocation profile written to ${filePath}. Allocated by: ${summary}.`);
+        this.pluginNoticeComponent.showNotice(createFragment((f) => {
+          f.appendText(`Allocation profile written to ${filePath}. Allocated by: `);
+          appendAllocationSummary(f, { formatBytes, getPluginName: (pluginId) => this.getPluginName(pluginId), limit: ALLOCATION_SUMMARY_SOURCE_COUNT, totals });
+          f.appendText('.');
+        }));
       }
 
       const culprit = getAllocationCulprit(totals, this.pluginId);
@@ -319,11 +325,19 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   // Saved, like the Disable button on Obsidian's own slow-plugin message, so the plugin stays off after the restart a crash forces.
   private async disablePlugin(pluginId: string, name: string): Promise<void> {
     await this.app.plugins.disablePluginAndSave(pluginId);
-    this.pluginNoticeComponent.showNotice(`Disabled ${name}. Turn it back on in Settings -> Community plugins.`);
+    this.pluginNoticeComponent.showNotice(createFragment((f) => {
+      f.appendText('Disabled ');
+      appendCodeBlock(f, name);
+      f.appendText('. Turn it back on in Settings -> Community plugins.');
+    }));
   }
 
   private getDiagnosticsFolder(): string {
     return this.pluginSettingsComponent.settings.memoryDiagnosticsFolder.trim() || this.defaultDiagnosticsFolder;
+  }
+
+  private getPluginName(pluginId: string): null | string {
+    return this.app.plugins.manifests[pluginId]?.name ?? null;
   }
 
   private getSamplerHint(): string {
@@ -447,13 +461,15 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   }
 
   private showAllocationCulpritNotice(culprit: AllocationCulprit, windowInMilliseconds: number): void {
-    const getPluginName = (pluginId: string): null | string => this.app.plugins.manifests[pluginId]?.name ?? null;
-    const name = getPluginName(culprit.pluginId) ?? culprit.pluginId;
+    const name = this.getPluginName(culprit.pluginId) ?? culprit.pluginId;
     this.pluginNoticeComponent.showNotice(
       createFragment((f) => {
-        f.appendText(formatAllocationCulpritNoticeText({ culprit, formatBytes, getPluginName, windowInMilliseconds }));
+        appendAllocationCulpritNoticeText(f, { culprit, formatBytes, getPluginName: (pluginId) => this.getPluginName(pluginId), windowInMilliseconds });
         f.createEl('br');
-        f.createEl('button', { text: `Disable ${name}` }, (button) => {
+        f.createEl('button', {}, (button) => {
+          // In a `span`, because a button is a flex box, which drops the space before the name.
+          const label = button.createSpan({ text: 'Disable ' });
+          appendCodeBlock(label, name);
           button.addEventListener('click', () => {
             button.disabled = true;
             invokeAsyncSafely(() => this.disablePlugin(culprit.pluginId, name));

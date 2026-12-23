@@ -57,6 +57,7 @@ describe('CpuProfileModal', () => {
       ['Obsidian', '10 ms', '13%', ''],
       ['Garbage collection', '10 ms', '13%', '']
     ]);
+    expect([...modal.contentEl.querySelectorAll(':scope td code')].map((codeEl) => codeEl.textContent)).toEqual(['Known plugin']);
   });
 
   it('should title a startup profile and say what it leaves out', () => {
