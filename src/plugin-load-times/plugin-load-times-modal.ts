@@ -78,7 +78,7 @@ export class PluginLoadTimesModal extends Modal {
     for (const loadTime of [...laterLoadTimes].reverse()) {
       const row = body.createEl('tr');
       row.createEl('td', { text: new Date(loadTime.timestamp).toLocaleTimeString() });
-      row.createEl('td', { text: this.pluginLoadTimesComponent.getPluginName(loadTime.pluginId) });
+      appendCodeBlock(row.createEl('td'), this.pluginLoadTimesComponent.getPluginName(loadTime.pluginId));
       appendLoadTimeCells(row, loadTime);
     }
   }
@@ -133,7 +133,7 @@ export class PluginLoadTimesModal extends Modal {
     const body = table.createEl('tbody');
     for (const plugin of report.plugins) {
       const row = body.createEl('tr');
-      row.createEl('td', { text: plugin.name });
+      appendCodeBlock(row.createEl('td'), plugin.name);
       row.createEl('td', { text: plugin.version });
       row.createEl('td', { text: formatBytes(plugin.mainJsSizeInBytes) });
       row.createEl('td', { text: formatMillisecondsOrEmpty(plugin.evaluationTimeInMilliseconds) });
@@ -159,7 +159,7 @@ export class PluginLoadTimesModal extends Modal {
     const body = table.createEl('tbody');
     for (const plugin of statistics) {
       const row = body.createEl('tr');
-      row.createEl('td', { text: this.pluginLoadTimesComponent.getPluginName(plugin.id) });
+      appendCodeBlock(row.createEl('td'), this.pluginLoadTimesComponent.getPluginName(plugin.id));
       row.createEl('td', { text: String(plugin.loadTimes.count) });
       row.createEl('td', { text: formatMilliseconds(plugin.loadTimes.min) });
       row.createEl('td', { text: formatMilliseconds(plugin.loadTimes.median) });

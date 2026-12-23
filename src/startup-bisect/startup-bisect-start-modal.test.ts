@@ -62,6 +62,7 @@ describe('StartupBisectStartModal', () => {
     expect(modal.contentEl.textContent).toContain('This startup reached layout ready after');
     expect(input.value).toBe('3200');
     expect(modal.contentEl.textContent).toContain('3 suspects: at most 3 restarts.');
+    expect(modal.contentEl.querySelectorAll(':scope label code')).toHaveLength(3);
 
     const checkboxes = [...modal.contentEl.querySelectorAll('input[type="checkbox"]')];
     for (const checkbox of checkboxes) {

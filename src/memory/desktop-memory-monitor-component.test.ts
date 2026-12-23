@@ -648,7 +648,9 @@ describe('DesktopMemoryMonitorComponent', () => {
       expect(JSON.parse(appendedLines.at(-1) ?? '')).toMatchObject({
         event: `allocations ${String(filePath)}: plugin:busy-plugin 3 MB (75%), Obsidian 1 MB (25%)`
       });
-      expect(showNotice).toHaveBeenCalledWith(`Allocation profile written to ${String(filePath)}. Allocated by: plugin:busy-plugin 3 MB (75%), Obsidian 1 MB (25%).`);
+      const [fragment] = castTo<[DocumentFragment]>(showNotice.mock.calls[0]);
+      expect(fragment.textContent).toBe(`Allocation profile written to ${String(filePath)}. Allocated by: Busy Plugin 3 MB (75%), Obsidian 1 MB (25%).`);
+      expect(fragment.querySelector('code')?.textContent).toBe('Busy Plugin');
       expect(startSampling).toHaveBeenCalledTimes(2);
       expect(component.isAllocationSamplingActive()).toBe(true);
       component.unload();
@@ -663,9 +665,8 @@ describe('DesktopMemoryMonitorComponent', () => {
 
       await component.writeAllocationProfile('manual');
 
-      const call = showNotice.mock.calls.find(([message]) => message instanceof DocumentFragment);
-      expect(call).toBeDefined();
-      const [fragment, options] = castTo<[DocumentFragment, unknown]>(call);
+      // The first notice says where the profile is; the second names the culprit.
+      const [fragment, options] = castTo<[DocumentFragment, unknown]>(showNotice.mock.calls[1]);
       expect(options).toEqual({ shouldHideOnClick: false });
       const container = createDiv();
       container.append(fragment);
@@ -674,12 +675,15 @@ describe('DesktopMemoryMonitorComponent', () => {
 
       const button = container.querySelector('button');
       expect(button?.textContent).toBe('Disable Busy Plugin');
+      expect(button?.querySelector('code')?.textContent).toBe('Busy Plugin');
       button?.click();
       await vi.advanceTimersByTimeAsync(0);
 
       expect(button?.disabled).toBe(true);
       expect(disablePluginAndSave).toHaveBeenCalledWith('busy-plugin');
-      expect(showNotice).toHaveBeenLastCalledWith('Disabled Busy Plugin. Turn it back on in Settings -> Community plugins.');
+      const [disabledFragment] = castTo<[DocumentFragment]>(showNotice.mock.lastCall);
+      expect(disabledFragment.textContent).toBe('Disabled Busy Plugin. Turn it back on in Settings -> Community plugins.');
+      expect(disabledFragment.querySelector('code')?.textContent).toBe('Busy Plugin');
       component.unload();
     });
 

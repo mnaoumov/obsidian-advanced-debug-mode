@@ -315,10 +315,7 @@ export class FreezeProfilerComponent extends ComponentEx {
   }
 
   private renderOpenNotice({ linesEl, log }: OpenBlockedNotice): void {
-    linesEl.empty();
-    for (const text of log.getLines(WINDOW_IN_MILLISECONDS, (pluginId) => this.getPluginName(pluginId))) {
-      linesEl.createDiv({ text });
-    }
+    log.renderLines(linesEl, WINDOW_IN_MILLISECONDS, (pluginId) => this.getPluginName(pluginId));
   }
 
   private save(segment: ProfileSegment): null | string {

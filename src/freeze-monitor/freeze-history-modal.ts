@@ -4,6 +4,7 @@ import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import { Modal } from 'obsidian';
 
 import type { FreezeMonitorComponent } from './freeze-monitor-component.ts';
+import type { FreezeAttribution } from './freeze-monitor.ts';
 
 import {
   formatFreezeDuration,
@@ -78,12 +79,23 @@ export class FreezeHistoryModal extends Modal {
       row.createEl('td', { text: new Date(record.timestamp).toLocaleTimeString() });
       row.createEl('td', { text: formatFreezeDuration(record.durationInMilliseconds) });
       row.createEl('td', { text: formatFreezeDuration(record.blockingDurationInMilliseconds) });
-      row.createEl('td', {
-        text: record.attributions
-          .map((attribution) => `${formatFreezeSource(attribution.source, (pluginId) => this.freezeMonitorComponent.getPluginName(pluginId))} ${formatFreezeDuration(attribution.durationInMilliseconds)}${attribution.invoker ? ` (${attribution.invoker})` : ''}`)
-          .join('; ')
-      });
+      this.appendAttributions(row.createEl('td'), record.attributions);
       row.createEl('td', { text: record.activity });
+    }
+  }
+
+  private appendAttributions(cell: HTMLElement, attributions: readonly FreezeAttribution[]): void {
+    const getPluginName = (pluginId: string): null | string => this.freezeMonitorComponent.getPluginName(pluginId);
+    for (const [index, { durationInMilliseconds, invoker, source }] of attributions.entries()) {
+      if (index > 0) {
+        cell.appendText('; ');
+      }
+      if (source.kind === 'plugin') {
+        appendCodeBlock(cell, getPluginName(source.pluginId) ?? source.pluginId);
+      } else {
+        cell.appendText(formatFreezeSource(source, getPluginName));
+      }
+      cell.appendText(` ${formatFreezeDuration(durationInMilliseconds)}${invoker ? ` (${invoker})` : ''}`);
     }
   }
 }

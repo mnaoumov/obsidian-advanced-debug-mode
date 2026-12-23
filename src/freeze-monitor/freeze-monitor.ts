@@ -245,7 +245,7 @@ export function formatFreezeDuration(milliseconds: number): string {
 }
 
 /**
- * Formats the source of a freeze for the history and the trail.
+ * Formats the source of a freeze in plain text. The history shows a plugin's name as code instead.
  *
  * @param source - The source.
  * @param getPluginName - Gives a plugin id its name, or `null` for a plugin that is not installed.

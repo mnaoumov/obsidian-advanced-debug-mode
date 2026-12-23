@@ -21,11 +21,11 @@ interface OpenModalParams {
   readonly trailFilePath: null | string;
 }
 
-function createRecord(startTime: number, duration: number): FreezeRecord {
+function createRecord(startTime: number, duration: number, pluginId = 'known'): FreezeRecord {
   return buildFreezeRecordFromLongAnimationFrame({
     blockingDuration: duration - 100,
     duration,
-    scripts: [{ duration: 100, invoker: 'TimerHandler:setTimeout', sourceURL: 'plugin:known' }],
+    scripts: [{ duration: 100, invoker: 'TimerHandler:setTimeout', sourceURL: `plugin:${pluginId}` }],
     startTime
   }, { activity: 'command app:reload ended 3s ago (ran 0s)', timeOrigin: 0 });
 }
@@ -72,15 +72,16 @@ describe('FreezeHistoryModal', () => {
   it('should list the freezes newest first, with their attribution', () => {
     const modal = openModal({
       entryTypes: [FreezeEntryType.LongAnimationFrame],
-      records: [createRecord(0, 300), createRecord(1000, 1500)],
+      records: [createRecord(0, 300, 'gone'), createRecord(1000, 1500)],
       trailFilePath: null
     });
 
     expect(modal.contentEl.textContent).toContain('not plugin code, which shows as Not attributed');
     const rows = [...modal.contentEl.querySelectorAll(':scope tbody tr')].map((row) => [...row.querySelectorAll('td')].slice(1).map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ['1.5 s', '1.4 s', 'Not attributed 1.4 s; Known (known) 100 ms (TimerHandler:setTimeout)', 'command app:reload ended 3s ago (ran 0s)'],
-      ['300 ms', '200 ms', 'Not attributed 200 ms; Known (known) 100 ms (TimerHandler:setTimeout)', 'command app:reload ended 3s ago (ran 0s)']
+      ['1.5 s', '1.4 s', 'Not attributed 1.4 s; Known 100 ms (TimerHandler:setTimeout)', 'command app:reload ended 3s ago (ran 0s)'],
+      ['300 ms', '200 ms', 'Not attributed 200 ms; gone 100 ms (TimerHandler:setTimeout)', 'command app:reload ended 3s ago (ran 0s)']
     ]);
+    expect([...modal.contentEl.querySelectorAll(':scope td code')].map((codeEl) => codeEl.textContent)).toEqual(['Known', 'gone']);
   });
 });

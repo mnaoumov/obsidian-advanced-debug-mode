@@ -7,9 +7,9 @@ import { Modal } from 'obsidian';
 import type { FreezeProfilerComponent } from './freeze-profiler-component.ts';
 
 import {
-  formatFreezeCulprit,
-  formatFreezeProfileSummary,
-  formatShare
+  appendFreezeCulprit,
+  appendShare,
+  formatFreezeProfileSummary
 } from './freeze-blame.ts';
 
 interface FreezeProfileModalConstructorParams {
@@ -50,7 +50,9 @@ export class FreezeProfileModal extends Modal {
     if (totals.culprits.length > 0) {
       const list = contentEl.createEl('ul');
       for (const total of totals.culprits) {
-        list.createEl('li', { text: `${formatFreezeCulprit(total.culprit, getPluginName)}: ${(total.timeInMilliseconds / MILLISECONDS_IN_SECOND).toFixed(1)} s` });
+        const item = list.createEl('li');
+        appendFreezeCulprit(item, total.culprit, getPluginName);
+        item.appendText(`: ${(total.timeInMilliseconds / MILLISECONDS_IN_SECOND).toFixed(1)} s`);
       }
     }
 
@@ -84,7 +86,7 @@ export class FreezeProfileModal extends Modal {
       contentEl.createEl('h4', { text: formatFreezeProfileSummary(record) });
       for (const share of record.analysis.shares) {
         const details = contentEl.createEl('details');
-        details.createEl('summary', { text: formatShare(share, record.analysis.blockedTimeInMilliseconds, getPluginName) });
+        appendShare(details.createEl('summary'), share, record.analysis.blockedTimeInMilliseconds, getPluginName);
         const stack = details.createEl('pre');
         stack.setText(share.heaviestStack.map((frame) => `at ${frame}`).join('\n'));
       }

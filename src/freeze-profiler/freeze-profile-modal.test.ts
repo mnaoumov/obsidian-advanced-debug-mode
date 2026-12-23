@@ -92,11 +92,14 @@ describe('FreezeProfileModal', () => {
     const text = modal.contentEl.textContent;
 
     expect(text).toContain('Blocked for 4.0 of the last 60 s.');
-    expect(text).toContain('Blocky (blocky): 4.0 s');
+    expect(text).toContain('Blocky: 4.0 s');
+    expect(text).not.toContain('(blocky)');
+    expect(modal.contentEl.querySelector(':scope li code')?.textContent).toBe('Blocky');
+    expect(modal.contentEl.querySelector(':scope summary code')?.textContent).toBe('Blocky');
     expect(text).toContain('The profiler\'s own cost: 80 ms over 2 segment(s) of 20 s, 0.40% of the time');
     expect(text).toContain('waited 3.4 s for the window to finish other code, which costs nothing. Not recorded between segments: 1 ms.');
     expect(modal.contentEl.querySelectorAll('h4')).toHaveLength(2);
-    expect(modal.contentEl.querySelector('summary')?.textContent).toBe('Blocky (blocky) 2 s, 100%');
+    expect(modal.contentEl.querySelector('summary')?.textContent).toBe('Blocky 2 s, 100%');
     expect(modal.contentEl.querySelector('pre')?.textContent).toBe('at block plugin:blocky\nat tick app.js:1');
     expect(text.match(/Last activity/g)).toHaveLength(1);
     expect(text.match(/\/tmp\/freeze-profile\.cpuprofile/g)).toHaveLength(1);

@@ -193,7 +193,8 @@ describe('FreezeProfilerComponent', () => {
     });
     expect(write).toHaveBeenCalledOnce();
     expect(showNotice).toHaveBeenCalledOnce();
-    expect(getNoticeFragment(showNotice).textContent).toContain('Blocky (blocky) blocked the window for 0.5 of the last 60 s.');
+    expect(getNoticeFragment(showNotice).textContent).toContain('Blocky blocked the window for 0.5 of the last 60 s.');
+    expect(getNoticeFragment(showNotice).querySelector('code')?.textContent).toBe('Blocky');
     expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { onHide: expect.any(Function) as unknown, shouldHideOnClick: false }]);
 
     // An idle segment adds nothing but its cost.
@@ -231,7 +232,7 @@ describe('FreezeProfilerComponent', () => {
     const lines = [...(getNoticeFragment(showNotice).firstElementChild?.children ?? [])].map((line) => line.textContent);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('other blocked the window for 2.5 of the last 60 s.');
-    expect(lines[1]).toContain('Blocky (blocky) blocked the window for 0.5 of the last 60 s.');
+    expect(lines[1]).toContain('Blocky blocked the window for 0.5 of the last 60 s.');
 
     await castTo<PluginNoticeComponentShowNoticeOptions>(showNotice.mock.calls[0]?.[1]).onHide?.({ isCloseButtonClicked: true, isUserAction: true });
     profiles.push(OTHER_BUSY_PROFILE);

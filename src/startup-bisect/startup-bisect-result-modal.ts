@@ -65,7 +65,10 @@ export class StartupBisectResultModal extends Modal {
     }
 
     const ranges = getStartupTimeRanges(result, result.candidatePluginId);
-    contentEl.createEl('p', { text: `Time to layout ready with ${candidateName}: ${formatRange(ranges.withIt)}; without it: ${formatRange(ranges.withoutIt)}.` });
+    const rangesParagraph = contentEl.createEl('p');
+    rangesParagraph.appendText('Time to layout ready with ');
+    appendCodeBlock(rangesParagraph, candidateName);
+    rangesParagraph.appendText(`: ${formatRange(ranges.withIt)}; without it: ${formatRange(ranges.withoutIt)}.`);
     const loadTimeRange = getPluginLoadTimeRange(result, result.candidatePluginId);
     contentEl.createEl('p', {
       text: loadTimeRange
@@ -81,15 +84,10 @@ export class StartupBisectResultModal extends Modal {
     }
     const body = table.createEl('tbody');
     if (result.baselineInMilliseconds !== null) {
-      this.appendRow(body, ['Before the bisect', 'None', formatMilliseconds(result.baselineInMilliseconds), this.getVerdict(result.baselineInMilliseconds)]);
+      this.appendRow(body, 'Before the bisect', [], result.baselineInMilliseconds);
     }
     for (const [index, round] of result.rounds.entries()) {
-      this.appendRow(body, [
-        String(index + 1),
-        round.disabledPluginIds.map((pluginId) => this.startupBisectComponent.getPluginName(pluginId)).join(', '),
-        formatMilliseconds(round.startupTimeInMilliseconds),
-        this.getVerdict(round.startupTimeInMilliseconds)
-      ]);
+      this.appendRow(body, String(index + 1), round.disabledPluginIds, round.startupTimeInMilliseconds);
     }
 
     contentEl.createEl('p', {
@@ -97,11 +95,21 @@ export class StartupBisectResultModal extends Modal {
     });
   }
 
-  private appendRow(body: HTMLTableSectionElement, cells: readonly string[]): void {
+  private appendRow(body: HTMLTableSectionElement, startup: string, disabledPluginIds: readonly string[], startupTimeInMilliseconds: number): void {
     const row = body.createEl('tr');
-    for (const cell of cells) {
-      row.createEl('td', { text: cell });
+    row.createEl('td', { text: startup });
+    const disabledCell = row.createEl('td');
+    if (disabledPluginIds.length === 0) {
+      disabledCell.appendText('None');
     }
+    for (const [index, pluginId] of disabledPluginIds.entries()) {
+      if (index > 0) {
+        disabledCell.appendText(', ');
+      }
+      appendCodeBlock(disabledCell, this.startupBisectComponent.getPluginName(pluginId));
+    }
+    row.createEl('td', { text: formatMilliseconds(startupTimeInMilliseconds) });
+    row.createEl('td', { text: this.getVerdict(startupTimeInMilliseconds) });
   }
 
   private getVerdict(startupTimeInMilliseconds: number): string {
