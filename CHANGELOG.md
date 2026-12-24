@@ -33,7 +33,7 @@ This release has 10 new features, 1 fix, 1 improvement and 2 documentation chang
 
 ### Fixed
 
-- **stall-capture:** load `node`:os and `node`:path in a method that opens on the desktop guard
+- **stall-capture:** load `node:os` and `node:path` in a method that opens on the desktop guard
 
 ### Improved
 
