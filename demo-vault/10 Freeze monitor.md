@@ -17,9 +17,13 @@ A **freeze** is a frame, or a task where frames are not reported, that kept Obsi
 
 ## While the window is hidden
 
-A hidden window renders no frames, so Chromium reports no `long-animation-frame` for a freeze that starts while Obsidian is minimized or covered by other windows. It still reports the busy task, as a `longtask`. So the monitor observes both, and takes a `longtask` only when it started while the window was hidden. No freeze is counted twice: one that starts in a visible window is recorded as its frame, even when the window is hidden before it ends.
+A hidden window renders no frames, so Chromium reports no `long-animation-frame` for a freeze that starts while Obsidian is minimized or covered by other windows. Older versions still report the busy task, as a `longtask`. So the monitor observes both, and takes a `longtask` only when it started while the window was hidden. No freeze is counted twice: one that starts in a visible window is recorded as its frame, even when the window is hidden before it ends.
 
 Such a freeze shows as **Not attributed**, with the duration and the last command, and its line in the trail says `"entryType":"longtask"`. The freeze profiler below works the same in a hidden window.
+
+> [!WARNING] The newest installers report nothing for a hidden window
+>
+> Obsidian installers with Electron 45 (Chromium 156), measured in December 2026, report no `longtask` for a hidden or minimized window. There the history and the trail have no line of the monitor's own for such a freeze, and only the freeze profiler finds it. The installer version is in **Settings -> General**.
 
 ## Name the plugin behind freezes
 

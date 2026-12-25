@@ -101,7 +101,7 @@ See [09 Plugin load times](<./09 Plugin load times.md>).
 See [10 Freeze monitor](<./10 Freeze monitor.md>).
 
 - `shouldMonitorFreezes`
-  - the switch (off by default): records every frame or task past the threshold, with the status bar readout and the history. A freeze of a hidden window is recorded from its long task.
+  - the switch (off by default): records every frame or task past the threshold, with the status bar readout and the history. A freeze of a hidden window is recorded from its long task, where Chromium reports one; the newest Obsidian installers do not.
 - `freezeThresholdInMilliseconds`
   - how long a frame or task must take to count as a freeze (200 by default, 50 or more).
 - `shouldWriteFreezeTrail`
@@ -130,6 +130,13 @@ See [11 CPU profile](<./11 CPU profile.md>).
   - how long `Record CPU profile` records unless it is stopped early (10 by default, greater than 0, desktop only).
 - `shouldProfileNextStartup`
   - set by `Profile the next startup`: the next desktop startup records a CPU profile from this plugin's load to layout ready, and turns this off again (off by default).
+
+## Commands in the command palette
+
+The last sections of the settings tab have a switch for each command of this plugin, the community commands `Report a bug`, `Request a feature` and `Start a discussion` included. They are stored under `__obsidianLib.commandSwitches`:
+
+- `hiddenPaletteCommandIds`
+  - the commands taken out of the command palette, whose hotkeys do nothing meanwhile. Empty by default. **Hide all in palette** takes every command out, and **Reset** brings them back.
 
 Change any of these and reproduce the matching scenario to watch the behavior update.
 

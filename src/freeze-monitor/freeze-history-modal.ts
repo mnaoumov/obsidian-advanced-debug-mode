@@ -46,7 +46,7 @@ export class FreezeHistoryModal extends Modal {
         if (entryTypes.includes(FreezeEntryType.LongTask)) {
           intro.appendText(' A hidden window renders no frames, so there the freezes come from ');
           appendCodeBlock(intro, FreezeEntryType.LongTask);
-          intro.appendText(' entries, which give the duration only.');
+          intro.appendText(' entries, which give the duration only, and which Chromium 156 no longer reports there.');
         }
       } else {
         appendCodeBlock(intro, FreezeEntryType.LongTask);

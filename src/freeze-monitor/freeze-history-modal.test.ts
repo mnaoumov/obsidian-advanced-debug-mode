@@ -63,7 +63,7 @@ describe('FreezeHistoryModal', () => {
 
   it('should say the freezes of a hidden window come from long tasks where both are reported', () => {
     const both = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask], records: [], trailFilePath: null });
-    expect(both.contentEl.textContent).toContain('A hidden window renders no frames, so there the freezes come from longtask entries, which give the duration only.');
+    expect(both.contentEl.textContent).toContain('A hidden window renders no frames, so there the freezes come from longtask entries, which give the duration only, and which Chromium 156 no longer reports there.');
 
     const framesOnly = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame], records: [], trailFilePath: null });
     expect(framesOnly.contentEl.textContent).not.toContain('longtask');

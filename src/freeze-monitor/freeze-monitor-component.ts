@@ -82,7 +82,8 @@ const STATUS_BAR_CLASS = 'advanced-debug-mode-freeze-status';
  *
  * A hidden window renders no frames, so Chromium reports a freeze that starts there as a `longtask` only, while one that
  * starts in a visible window gives both entries. So where both types are reported, both are observed, and a `longtask`
- * counts only when it started while the window was hidden, so no freeze is counted twice.
+ * counts only when it started while the window was hidden, so no freeze is counted twice. Chromium 156 reports nothing
+ * for a hidden window, so there only the freeze profiler sees such a freeze.
  *
  * Chromium names the script behind a frame only for code whose source URL it reports, and it drops the entries of code
  * loaded as `plugin:<id>`, which is every plugin's code. So a freeze is attributed to Obsidian or to a script URL where

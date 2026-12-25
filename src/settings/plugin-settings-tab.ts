@@ -467,7 +467,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
             f.createEl('br');
             f.appendText('Each freeze is attributed where Chromium names the script: Obsidian\'s own code, or a script URL. Chromium does not name plugin code, which shows as Not attributed, beside the last command; the freeze profiler below names it.');
             f.createEl('br');
-            f.appendText('While the window is hidden, minimized or covered, Chromium reports no frames, so a freeze there is recorded from its long task, with the duration only.');
+            f.appendText('While the window is hidden, minimized or covered, Chromium reports no frames, so a freeze there is recorded from its long task, with the duration only. The newest Obsidian installers (Chromium 156) do not report that one either: there only the freeze profiler below sees it.');
             f.createEl('br');
             f.appendText('⚠️ iOS reports no long frames or tasks, so there the monitor records nothing.');
           }),
