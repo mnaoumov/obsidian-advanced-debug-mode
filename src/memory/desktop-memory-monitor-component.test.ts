@@ -160,10 +160,10 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const component = new DesktopMemoryMonitorComponent({
     addStatusBarItem: (): HTMLElement => statusBarItem,
     app: castTo<App>({ commands, metadataCache, plugins, vault }),
-    defaultDiagnosticsFolder: DEFAULT_FOLDER,
     fs: castTo<DesktopMemoryMonitorComponentParams['fs']>(fs),
     getResidentSetSizeInBytes: (): number => 2 * GIGABYTE,
     heapProfilerClient: options.heapProfilerClient ?? null,
+    logsFolder: DEFAULT_FOLDER,
     now: (): number => now.value,
     onStatusBarClick,
     path: { join },
@@ -468,11 +468,13 @@ describe('DesktopMemoryMonitorComponent', () => {
     component.unload();
   });
 
-  it('should not write the trail when that is off', () => {
-    const { appendedLines, component } = createHarness({ settings: { shouldWriteMemoryTrail: false } });
+  it('should not write the trail while the logs are off', () => {
+    const { appendedLines, component } = createHarness({ settings: { shouldKeepLogs: false } });
     component.load();
 
     expect(appendedLines).toEqual([]);
+    expect(component.getTrailFilePath()).toBeNull();
+    expect(component.getHistory()).toHaveLength(1);
     component.unload();
   });
 
@@ -488,14 +490,22 @@ describe('DesktopMemoryMonitorComponent', () => {
     component.unload();
   });
 
-  it('should use the configured diagnostics folder', () => {
-    const { component } = createHarness({ settings: { memoryDiagnosticsFolder: '  /custom  ' } });
+  it('should write no critical snapshot while the logs are off', async () => {
+    const { component, heap, v8 } = createHarness({
+      settings: { memoryCriticalThresholdInPercent: 40, memoryWarningThresholdInPercent: 30, shouldKeepLogs: false, shouldWriteHeapSnapshotOnCritical: true }
+    });
+    component.load();
 
-    expect(component.getTrailFilePath()).toBe(join('/custom', MEMORY_TRAIL_FILE_NAME));
+    heap.usedBytes = 1.8 * GIGABYTE;
+    sampleNow();
+    await vi.advanceTimersByTimeAsync(PAINT_DELAY_IN_MILLISECONDS);
+
+    expect(v8.writeHeapSnapshot).not.toHaveBeenCalled();
+    component.unload();
   });
 
   describe('takeHeapSnapshot', () => {
-    it('should write the snapshot to the diagnostics folder and say where', async () => {
+    it('should write the snapshot to the logs folder and say where', async () => {
       const { appendedLines, component, showNotice } = createHarness();
       component.load();
 
@@ -684,6 +694,24 @@ describe('DesktopMemoryMonitorComponent', () => {
       const [disabledFragment] = castTo<[DocumentFragment]>(showNotice.mock.lastCall);
       expect(disabledFragment.textContent).toBe('Disabled Busy Plugin. Turn it back on in Settings -> Community plugins.');
       expect(disabledFragment.querySelector('code')?.textContent).toBe('Busy Plugin');
+      component.unload();
+    });
+
+    it('should name the culprit but save only a profile asked for while the logs are off', async () => {
+      const { client } = createHeapProfilerClient();
+      const { appendedLines, component, fs, showNotice } = createHarness({ heapProfilerClient: client, settings: { shouldKeepLogs: false, shouldSampleAllocations: true } });
+      component.load();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await component.writeAllocationProfile('warning')).toBeNull();
+      expect(fs.writeFileSync).not.toHaveBeenCalled();
+      expect(appendedLines).toEqual([]);
+      expect(console.warn).toHaveBeenCalledWith('Allocations by source, not saved because the logs are off', expect.anything());
+      expect(showNotice).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await component.writeAllocationProfile('manual')).toMatch(/-manual\.heapprofile$/);
+      expect(fs.writeFileSync).toHaveBeenCalledOnce();
       component.unload();
     });
 

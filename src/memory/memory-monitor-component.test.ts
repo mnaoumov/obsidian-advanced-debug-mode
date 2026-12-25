@@ -18,6 +18,7 @@ import {
   vi
 } from 'vitest';
 
+import { LogsComponent } from '../diagnostics/logs-component.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { MemoryMonitorComponent } from './memory-monitor-component.ts';
 
@@ -37,8 +38,8 @@ vi.mock('./memory-history-modal.ts', () => ({
 }));
 
 interface CapturedParams {
-  readonly defaultDiagnosticsFolder: string;
   readonly getResidentSetSizeInBytes: () => number;
+  readonly logsFolder: string;
   readonly now: () => number;
   readonly onStatusBarClick: () => void;
 }
@@ -62,16 +63,18 @@ function captureEventCallbacks(pluginSettingsComponent: PluginSettingsComponent)
   return captured;
 }
 
-function createComponent(vaultName = 'My: Vault'): CreateComponentResult {
+function createComponent(): CreateComponentResult {
   const pluginSettingsComponent = new PluginSettingsComponent({
     dataHandler: { loadData: vi.fn().mockResolvedValue(null), saveData: vi.fn().mockResolvedValue(undefined) },
     pluginEventSource: strictProxy<PluginEventSource>({})
   });
   const app = new App();
-  vi.spyOn(app.vault, 'getName').mockReturnValue(vaultName);
+  vi.spyOn(app.vault, 'getName').mockReturnValue('My: Vault');
+  app.appId = 'vault-id';
   const component = new MemoryMonitorComponent({
     addStatusBarItem: (): HTMLElement => createDiv(),
     app,
+    logsComponent: new LogsComponent({ app, pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}), pluginSettingsComponent }),
     pluginId: 'advanced-debug-mode',
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
     pluginSettingsComponent
@@ -107,7 +110,7 @@ describe('MemoryMonitorComponent', () => {
 
     expect(MockDesktopMemoryMonitorComponent).toHaveBeenCalledOnce();
     const params = MockDesktopMemoryMonitorComponent.mock.calls[0]?.[0] as CapturedParams;
-    expect(params.defaultDiagnosticsFolder).toBe(join(tmpdir(), 'obsidian-advanced-debug-mode', 'My_ Vault'));
+    expect(params.logsFolder).toBe(join(tmpdir(), 'obsidian-advanced-debug-mode', 'My_ Vault-vault-id', 'memory'));
     expect(params.getResidentSetSizeInBytes()).toBeGreaterThan(0);
     expect(params.now()).toBeGreaterThan(0);
     expect(component.getDesktopComponent()).not.toBeNull();
@@ -154,17 +157,5 @@ describe('MemoryMonitorComponent', () => {
     expect(unloadSpy).toHaveBeenCalledTimes(2);
     expect(loadWithPromisesSpy).toHaveBeenCalledTimes(2);
     component.unload();
-  });
-
-  it('should make the vault name safe as a folder name', async () => {
-    Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: true });
-    for (const [vaultName, folderName] of [['a<b>c:d"e/f\\g|h?i*j', 'a_b_c_d_e_f_g_h_i_j'], ['', 'vault']] as const) {
-      MockDesktopMemoryMonitorComponent.mockClear();
-      const { component } = createComponent(vaultName);
-      await component.loadWithPromises();
-      const params = MockDesktopMemoryMonitorComponent.mock.calls[0]?.[0] as CapturedParams;
-      expect(params.defaultDiagnosticsFolder).toBe(join(tmpdir(), 'obsidian-advanced-debug-mode', folderName));
-      component.unload();
-    }
   });
 });

@@ -201,7 +201,7 @@ describe('PluginSettingsComponent', () => {
     const VALID_INTERVAL = 5;
     const WARNING = 60;
     const CRITICAL = 95;
-    for (const propertyName of ['freezeNoticeBlockedSeconds', 'freezeNoticeCooldownInMinutes', 'memorySampleIntervalInSeconds', 'memoryTrailMaxSizeInMegabytes'] as const) {
+    for (const propertyName of ['freezeNoticeBlockedSeconds', 'freezeNoticeCooldownInMinutes', 'logsMaxAgeInDays', 'logsMaxSizeInMegabytes', 'memorySampleIntervalInSeconds', 'trailMaxSizeInMegabytes'] as const) {
       expect(await component.setProperty(propertyName, 0)).toBe(POSITIVE_MESSAGE);
       expect(await component.setProperty(propertyName, VALID_INTERVAL)).toBe('');
     }

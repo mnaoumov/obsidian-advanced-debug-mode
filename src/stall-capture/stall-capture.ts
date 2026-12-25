@@ -6,7 +6,7 @@
 export const STALL_HEARTBEAT_CHANNEL = 'advanced-debug-mode:stall-heartbeat';
 
 /**
- * The health file's name in the diagnostics folder: what a watchdog outside Obsidian reads. The demo vault documents it, so
+ * The health file's name in the logs folder: what a watchdog outside Obsidian reads. The demo vault documents it, so
  * its name and its fields are a contract.
  */
 export const HEALTH_FILE_NAME = 'health.json';

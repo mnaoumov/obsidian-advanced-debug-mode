@@ -1,9 +1,11 @@
+import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type { App } from 'obsidian';
 import type { Mock } from 'vitest';
 
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
+import { join } from 'node:path';
 import { Platform } from 'obsidian';
 import {
   afterEach,
@@ -25,6 +27,7 @@ import type {
   StallWatchdogOptions
 } from './stall-watchdog-source.ts';
 
+import { LogsComponent } from '../diagnostics/logs-component.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { StallCaptureComponent } from './stall-capture-component.ts';
 import { STALL_HEARTBEAT_CHANNEL } from './stall-capture.ts';
@@ -108,14 +111,19 @@ function createHarness(options: HarnessOptions = {}): Harness {
   };
   const rendererDebugger = createDebugger(options.sendCommand);
   const component = new StallCaptureComponent({
-    app: strictProxy<App>({ vault: strictProxy<App['vault']>({ getName: () => 'Vault' }) }),
     ...(options.electron !== 'default' && { electron: options.electron === null ? null : electron }),
     ...(options.getRuntime !== null && {
       getRuntime: (): StallCaptureRuntime => ({
-        diagnosticsFolder: '/diagnostics',
         // eslint-disable-next-line camelcase -- V8's own field names.
-        getHeapStatistics: () => ({ heap_size_limit: 4000, total_heap_size: 2000, used_heap_size: 1000 })
+        getHeapStatistics: () => ({ heap_size_limit: 4000, total_heap_size: 2000, used_heap_size: 1000 }),
+        logsFolder: '/logs'
       })
+    }),
+    logsComponent: new LogsComponent({
+      app: strictProxy<App>({ appId: 'vault-id', vault: strictProxy<App['vault']>({ getName: () => 'Vault' }) }),
+      pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
+      pluginSettingsComponent,
+      systemTemporaryFolder: '/temp'
     }),
     pluginId: 'advanced-debug-mode',
     pluginSettingsComponent,
@@ -140,12 +148,15 @@ describe('StallCaptureComponent', () => {
     expect(rendererDebugger.sendCommand.mock.calls).toEqual([['Debugger.enable'], ['Debugger.setBreakpointsActive', { active: false }]]);
     expect(runInThisContext).toHaveBeenCalledExactlyOnceWith(STALL_WATCHDOG_SOURCE);
     expect(installStallWatchdog).toHaveBeenCalledExactlyOnceWith({
-      diagnosticsFolder: '/diagnostics',
       healthFileName: 'health.json',
       heartbeatChannel: STALL_HEARTBEAT_CHANNEL,
+      logsFolder: '/logs',
+      memorySubfolder: 'memory',
       memoryTrailFileName: 'memory-trail.jsonl',
       ownPluginId: 'advanced-debug-mode',
       pauseTimeoutInMilliseconds: 5000,
+      shouldKeepLogs: true,
+      stallSubfolder: 'freezes',
       thresholdInMilliseconds: 12_000,
       webContents: WEB_CONTENTS
     });
@@ -187,7 +198,7 @@ describe('StallCaptureComponent', () => {
     component.unload();
   });
 
-  it('should do nothing without Electron, a debugger or a diagnostics folder', async () => {
+  it('should do nothing without Electron, a debugger or a logs folder', async () => {
     for (const options of [{ electron: null }, { rendererDebugger: null }] as const) {
       const { component, runInThisContext } = createHarness(options);
       component.load();
@@ -209,14 +220,14 @@ describe('StallCaptureComponent', () => {
     }
   });
 
-  it('should read the diagnostics folder and the heap from Node.js on desktop', async () => {
+  it('should read the logs folder and the heap from Node.js on desktop', async () => {
     const isDesktop = Platform.isDesktop;
     Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: true });
     try {
-      const { component, installStallWatchdog, send } = createHarness({ getRuntime: null, settings: { memoryDiagnosticsFolder: '/custom' } });
+      const { component, installStallWatchdog, send } = createHarness({ getRuntime: null });
       component.load();
       await component.whenStarted();
-      expect(installStallWatchdog.mock.calls[0]?.[0].diagnosticsFolder).toBe('/custom');
+      expect(installStallWatchdog.mock.calls[0]?.[0].logsFolder).toBe(join('/temp', 'obsidian-advanced-debug-mode', 'Vault-vault-id'));
       expect(send.mock.calls[0]?.[1].usedHeapBytes).toBeGreaterThan(0);
       component.unload();
     } finally {

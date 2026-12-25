@@ -2,11 +2,9 @@ import type { InteropElectronModule } from '@obsidian-typings/obsidian-public-la
 
 import {
   existsSync,
-  mkdtempSync,
   readFileSync,
   rmSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   evalInObsidian,
@@ -17,6 +15,8 @@ import {
   expect,
   it
 } from 'vitest';
+
+import { prepareLogsFolder } from '../test-helpers/logs-folder.test.helper.ts';
 
 // The Electron `BrowserWindow` members the test calls.
 interface ElectronWindow {
@@ -87,7 +87,7 @@ async function freezeWindow(isHidden: boolean): Promise<WindowFreeze> {
 }
 
 function readTrail(folder: string): TrailRecord[] {
-  const trailPath = join(folder, 'freeze-trail.jsonl');
+  const trailPath = join(folder, 'freezes', 'freeze-trail.jsonl');
   // The freeze profiler writes its own `cpu-profile` lines into the same trail.
   return existsSync(trailPath)
     ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord).filter((record) => record.entryType !== 'cpu-profile')
@@ -101,11 +101,11 @@ function readTrail(folder: string): TrailRecord[] {
 // long task, so its freeze is recorded from that, while a visible window's freeze is recorded once, from its frame.
 describe('Freeze monitor', () => {
   it('should record a plugin timer that blocks the renderer', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-freeze-it-'));
+    const folder = await prepareLogsFolder();
 
     try {
       await evalInObsidian({
-        async callback({ app, folder: diagnosticsFolder, probeFreezeInMilliseconds }): Promise<void> {
+        async callback({ app, probeFreezeInMilliseconds }): Promise<void> {
           const probeId = 'advanced-debug-mode-freeze-probe';
           const probeDirectory = `${app.vault.configDir}/plugins/${probeId}`;
           await app.vault.adapter.mkdir(probeDirectory);
@@ -120,14 +120,13 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
           );
           await app.plugins.loadManifests();
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            memoryDiagnosticsFolder: diagnosticsFolder,
             shouldMonitorFreezes: true
           });
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin(probeId);
         },
-        input: { folder, probeFreezeInMilliseconds: PROBE_FREEZE_IN_MILLISECONDS }
+        input: { probeFreezeInMilliseconds: PROBE_FREEZE_IN_MILLISECONDS }
       });
 
       const statusBarText = await pollInObsidian({
@@ -157,7 +156,7 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
   });
 
   it('should record a freeze of a hidden window from its long task where Chromium reports one, and one of a visible window once', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-freeze-it-'));
+    const folder = await prepareLogsFolder();
 
     function readRecordsStartedAt(timestamp: number): TrailRecord[] {
       return readTrail(folder).filter((record) => Math.abs(Date.parse(record.time) - timestamp) < START_TOLERANCE_IN_MILLISECONDS && record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS);
@@ -165,16 +164,14 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
 
     try {
       await evalInObsidian({
-        async callback({ app, folder: diagnosticsFolder }): Promise<void> {
+        async callback({ app }): Promise<void> {
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            memoryDiagnosticsFolder: diagnosticsFolder,
             shouldMonitorFreezes: true,
             shouldProfileFreezes: false
           });
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
-        },
-        input: { folder }
+        }
       });
 
       for (const isHidden of [true, false]) {

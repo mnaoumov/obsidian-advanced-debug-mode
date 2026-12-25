@@ -29,6 +29,8 @@ import { NativeDevToolsComponent } from './dev-tools/native-dev-tools-component.
 import { DEV_TOOLS_PANELS } from './dev-tools/native-dev-tools.ts';
 import { OpenDevToolsOnPanelCommandHandler } from './dev-tools/open-dev-tools-on-panel-command.ts';
 import { ToggleDevToolsButtonCommandHandler } from './dev-tools/toggle-dev-tools-button-command.ts';
+import { LogsComponent } from './diagnostics/logs-component.ts';
+import { OpenLogsFolderCommandHandler } from './diagnostics/open-logs-folder-command.ts';
 import { FreezeMonitorComponent } from './freeze-monitor/freeze-monitor-component.ts';
 import { ShowFreezeHistoryCommandHandler } from './freeze-monitor/show-freeze-history-command.ts';
 import { FreezeProfilerComponent } from './freeze-profiler/freeze-profiler-component.ts';
@@ -86,12 +88,21 @@ export class Plugin extends PluginBase {
     // A child is loaded as it is added, so the settings' async load tail runs in parallel with the components added below instead of before them. Those components read the settings in their synchronous `onload` and only re-read them on a later `loadSettings`/`saveSettings` event, never on the initial load, so without this wait they wire themselves up from the defaults for the whole session — a stored `shouldIncludeAsyncLongStackTraces: true` would be read as its default `false`.
     await pluginSettingsComponent.loadWithPromises();
 
+    const logsComponent = this.addChild(
+      new LogsComponent({
+        app: this.app,
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        pluginSettingsComponent
+      })
+    );
+
     // Added before anything else that can take time: Obsidian awaits this `onload` before loading the next plugin, so
     // the startup CPU profile is recording, and the patch below is in place, for every plugin after this one.
     const pluginLoadTimes = new PluginLoadTimes();
     const cpuProfileComponent = this.addChild(
       new CpuProfileComponent({
         app: this.app,
+        logsComponent,
         pluginLoadTimes,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginSettingsComponent
@@ -111,6 +122,7 @@ export class Plugin extends PluginBase {
     const pluginLoadTimesComponent = this.addChild(
       new PluginLoadTimesComponent({
         app: this.app,
+        logsComponent,
         pluginId: this.manifest.id,
         pluginLoadTimes,
         pluginNoticeComponent: this.pluginNoticeComponent,
@@ -165,6 +177,7 @@ export class Plugin extends PluginBase {
       debugController,
       debugMode: new DebugMode(this.app),
       emulateMobileMode: new EmulateMobileMode(this.app),
+      logsComponent,
       openPluginDebugMessagesView: (): Promise<void> => openPluginDebugMessagesView(this.app),
       plugin: this,
       pluginDebugMessages,
@@ -193,6 +206,7 @@ export class Plugin extends PluginBase {
       new MemoryMonitorComponent({
         addStatusBarItem: this.addStatusBarItem.bind(this),
         app: this.app,
+        logsComponent,
         pluginId: this.manifest.id,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginSettingsComponent
@@ -207,17 +221,19 @@ export class Plugin extends PluginBase {
           new FreezeProfilerComponent({
             app: this.app,
             host,
+            logsComponent,
             pluginId: this.manifest.id,
             pluginNoticeComponent: this.pluginNoticeComponent,
             pluginSettingsComponent
           }),
+        logsComponent,
         pluginSettingsComponent
       })
     );
 
     this.addChild(
       new StallCaptureComponent({
-        app: this.app,
+        logsComponent,
         pluginId: this.manifest.id,
         pluginSettingsComponent
       })
@@ -252,6 +268,7 @@ export class Plugin extends PluginBase {
       new StartStartupBisectCommandHandler(startupBisectComponent),
       new CancelStartupBisectCommandHandler(startupBisectComponent),
       new ShowStartupBisectResultCommandHandler(startupBisectComponent),
+      new OpenLogsFolderCommandHandler(logsComponent),
       new CopyPerformanceReportCommandHandler({
         app: this.app,
         freezeMonitorComponent,

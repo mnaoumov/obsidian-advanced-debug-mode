@@ -66,6 +66,11 @@ const DEMO_VAULT_TEST_FILES = 'src/**/*.demo-vault.integration.test.ts';
  */
 const DEMO_VAULT_TIMEOUT_IN_MILLISECONDS = 600_000;
 
+/**
+ * Shared code of the integration suites. It drives a running Obsidian, so the unit coverage cannot reach it.
+ */
+const TEST_HELPER_FILES = 'src/test-helpers/**/*.test.helper.ts';
+
 export const config = defineObsidianPluginVitestConfig({
   customProjects(context: ObsidianPluginVitestConfigContext): TestProjectConfiguration[] {
     return [
@@ -101,5 +106,8 @@ export const config = defineObsidianPluginVitestConfig({
         }
       }
     ];
+  },
+  editContext(context: ObsidianPluginVitestConfigContext): void {
+    context.coverageExclude.push(TEST_HELPER_FILES);
   }
 });

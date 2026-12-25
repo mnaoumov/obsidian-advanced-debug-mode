@@ -1,11 +1,9 @@
 import {
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   evalInObsidian,
@@ -16,6 +14,8 @@ import {
   expect,
   it
 } from 'vitest';
+
+import { prepareLogsFolder } from '../test-helpers/logs-folder.test.helper.ts';
 
 interface TrailRecord {
   readonly activity: string;
@@ -48,11 +48,11 @@ interface TestFixturesNamespace {
 
 // What only the real renderer can show: that `v8.getHeapStatistics()` and `v8.writeHeapSnapshot()` reached through the
 // facade's guarded `require()` work in Obsidian, that the status bar shows the heap, and that the trail and the snapshot
-// land in the diagnostics folder. The harness's Obsidian runs on this machine, so the folder is read from Node.
+// land in the logs folder. The harness's Obsidian runs on this machine, so the folder is read from Node.
 describe('Memory monitor', () => {
   it('should show the heap, write the trail and take a heap snapshot on command', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-memory-it-'));
-    const trailPath = join(folder, 'memory-trail.jsonl');
+    const folder = await prepareLogsFolder();
+    const trailPath = join(folder, 'memory', 'memory-trail.jsonl');
 
     function readTrail(): TrailRecord[] {
       return existsSync(trailPath) ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord) : [];
@@ -60,16 +60,14 @@ describe('Memory monitor', () => {
 
     try {
       await evalInObsidian({
-        async callback({ app, folder: diagnosticsFolder }): Promise<void> {
+        async callback({ app }): Promise<void> {
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            memoryDiagnosticsFolder: diagnosticsFolder,
             memorySampleIntervalInSeconds: 1,
             shouldMonitorMemory: true
           });
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
-        },
-        input: { folder }
+        }
       });
 
       const statusBarText = await pollInObsidian({
@@ -89,14 +87,14 @@ describe('Memory monitor', () => {
       });
 
       const trailRecords = readTrail();
-      const snapshotName = readdirSync(folder).find((name) => name.endsWith('.heapsnapshot')) ?? '';
+      const snapshotName = readdirSync(join(folder, 'memory')).find((name) => name.endsWith('.heapsnapshot')) ?? '';
 
       expect(statusBarText).toMatch(/^Heap \d+ MB \/ \d+\.\d{2} GB \(\d+%\)$/);
       expect(trailRecords[0]?.event).toBe('start');
       expect(trailRecords.some((record) => record.event === undefined)).toBe(true);
       expect(trailRecords.every((record) => record.heapLimitBytes > 0)).toBe(true);
       expect(snapshotName).toMatch(/^heap-.*-manual\.heapsnapshot$/);
-      expect(readFileSync(join(folder, snapshotName), 'utf-8').slice(0, 20)).toMatch(/^\{"snapshot":/);
+      expect(readFileSync(join(folder, 'memory', snapshotName), 'utf-8').slice(0, 20)).toMatch(/^\{"snapshot":/);
     } finally {
       await evalInObsidian({
         async callback({ app }): Promise<void> {
@@ -113,8 +111,8 @@ describe('Memory monitor', () => {
   // hands it, so an async command reads as running until its promise settles, and that the real vault events reach the
   // counters.
   it('should say whether the last command still runs, and count the vault events per sample', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-memory-activity-it-'));
-    const trailPath = join(folder, 'memory-trail.jsonl');
+    const folder = await prepareLogsFolder();
+    const trailPath = join(folder, 'memory', 'memory-trail.jsonl');
 
     function readTrail(): TrailRecord[] {
       return existsSync(trailPath) ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord) : [];
@@ -122,9 +120,8 @@ describe('Memory monitor', () => {
 
     try {
       await evalInObsidian({
-        async callback({ app, commandId, folder: diagnosticsFolder }): Promise<void> {
+        async callback({ app, commandId }): Promise<void> {
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            memoryDiagnosticsFolder: diagnosticsFolder,
             memorySampleIntervalInSeconds: 1,
             shouldMonitorMemory: true
           });
@@ -138,7 +135,7 @@ describe('Memory monitor', () => {
             name: 'Slow command'
           });
         },
-        input: { commandId: SLOW_COMMAND_ID, folder }
+        input: { commandId: SLOW_COMMAND_ID }
       });
 
       await pollInObsidian({
@@ -194,8 +191,8 @@ describe('Memory monitor', () => {
   // sampling heap profiler, and that the profile charges a plugin's allocations to it by the script URL Obsidian gives a
   // plugin. The probe is a real plugin whose function allocates and keeps the result, so the sample survives either way.
   it('should sample allocations and name the allocating plugin in the trail', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-allocations-it-'));
-    const trailPath = join(folder, 'memory-trail.jsonl');
+    const folder = await prepareLogsFolder();
+    const trailPath = join(folder, 'memory', 'memory-trail.jsonl');
 
     function readTrail(): TrailRecord[] {
       return existsSync(trailPath) ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as TrailRecord) : [];
@@ -203,7 +200,7 @@ describe('Memory monitor', () => {
 
     try {
       await evalInObsidian({
-        async callback({ app, folder: diagnosticsFolder, probeId }): Promise<void> {
+        async callback({ app, probeId }): Promise<void> {
           const directory = `${app.vault.configDir}/plugins/${probeId}`;
           await app.vault.adapter.mkdir(directory);
           await app.vault.adapter.write(
@@ -230,7 +227,6 @@ module.exports = class extends Plugin { onload() {
           await app.plugins.enablePlugin(probeId);
 
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            memoryDiagnosticsFolder: diagnosticsFolder,
             memorySampleIntervalInSeconds: 1,
             shouldMonitorMemory: true,
             shouldSampleAllocations: true
@@ -238,7 +234,7 @@ module.exports = class extends Plugin { onload() {
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
         },
-        input: { folder, probeId: PROBE_ID }
+        input: { probeId: PROBE_ID }
       });
 
       await pollInObsidian({
@@ -259,11 +255,11 @@ module.exports = class extends Plugin { onload() {
       });
 
       const allocationEvent = readTrail().find((record) => record.event?.startsWith('allocations ') === true)?.event ?? '';
-      const profileName = readdirSync(folder).find((name) => name.endsWith('.heapprofile')) ?? '';
+      const profileName = readdirSync(join(folder, 'memory')).find((name) => name.endsWith('.heapprofile')) ?? '';
 
       expect(allocationEvent).toContain(`plugin:${PROBE_ID}`);
       expect(profileName).toMatch(/^allocations-.*-manual\.heapprofile$/);
-      expect(readFileSync(join(folder, profileName), 'utf-8').slice(0, 9)).toBe('{"head":{');
+      expect(readFileSync(join(folder, 'memory', profileName), 'utf-8').slice(0, 9)).toBe('{"head":{');
 
       // The probe allocated most of the window, so a notice names it with a Disable button; nothing is disabled until it is pressed.
       const culpritNotice = await pollInObsidian({

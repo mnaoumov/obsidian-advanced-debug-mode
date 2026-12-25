@@ -315,7 +315,7 @@ function formatStartupSection(params: BuildPerformanceReportParams): string[] {
     }
     if (startup.cpuProfilePath !== null) {
       // The path names the user's temp folder, so the report says only that the profile exists.
-      lines.push('- A CPU profile of this startup was saved in the diagnostics folder.');
+      lines.push('- A CPU profile of this startup was saved in the logs folder.');
     }
     if (startup.pluginsNotMeasured.length > 0) {
       lines.push(`- Loaded before ${params.pluginName}, so not measured: ${startup.pluginsNotMeasured.map((plugin) => plugin.id).join(', ')}`);

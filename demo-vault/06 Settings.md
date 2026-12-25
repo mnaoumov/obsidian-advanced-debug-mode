@@ -78,16 +78,23 @@ See [08 Memory troubleshooting](<./08 Memory troubleshooting.md>). Desktop only,
   - the share of the heap limit that shows a warning (70 by default). It must be below the critical threshold.
 - `memoryCriticalThresholdInPercent`
   - the share of the heap limit that shows a crash warning and can write a snapshot (90 by default).
-- `shouldWriteMemoryTrail`
-  - whether every sample is appended to `memory-trail.jsonl` (on by default, while the switch is on).
-- `memoryTrailMaxSizeInMegabytes`
-  - past this size the trail is renamed to `memory-trail.jsonl.1` and started again (10 by default).
 - `shouldWriteHeapSnapshotOnCritical`
-  - whether the critical threshold writes a heap snapshot, once per session, when the heap has headroom for it (off by default).
+  - whether the critical threshold writes a heap snapshot, once per session, when the heap has headroom for it and the logs are kept (off by default).
 - `shouldSampleAllocations`
   - whether Chromium's sampling heap profiler runs, and writes an allocation profile at the thresholds, in place of a snapshot that does not fit and on command (off by default).
-- `memoryDiagnosticsFolder`
-  - the absolute folder for the memory trail, the snapshots, the startup history of the plugin load times, the freeze trail, the stall captures, the health file and the CPU profiles. Empty means `obsidian-advanced-debug-mode/<vault name>` under the system temp folder.
+
+## Logs
+
+See [14 Logs](<./14 Logs.md>). Desktop only.
+
+- `shouldKeepLogs`
+  - whether the plugin writes logs to disk by itself (on by default). Turning it off offers to delete the logs already kept.
+- `logsMaxAgeInDays`
+  - logs older than this are deleted (14 by default).
+- `logsMaxSizeInMegabytes`
+  - when the logs take more than this, the oldest are deleted (100 by default).
+- `trailMaxSizeInMegabytes`
+  - past this size a trail is renamed to a single backup, such as `memory-trail.jsonl.1`, and started again (10 by default).
 
 ## Plugin load times
 
@@ -104,8 +111,6 @@ See [10 Freeze monitor](<./10 Freeze monitor.md>).
   - the switch (off by default): records every frame or task past the threshold, with the status bar readout and the history. A freeze of a hidden window is recorded from its long task, where Chromium reports one; the newest Obsidian installers do not.
 - `freezeThresholdInMilliseconds`
   - how long a frame or task must take to count as a freeze (200 by default, 50 or more).
-- `shouldWriteFreezeTrail`
-  - whether every freeze is appended to `freeze-trail.jsonl` in the diagnostics folder (on by default, desktop only).
 - `shouldProfileFreezes`
   - whether a sampling CPU profile runs all the time while the monitor is on, to name the plugin behind each freeze (on by default, desktop only).
 - `freezeNoticeBlockedSeconds`
@@ -118,7 +123,7 @@ See [10 Freeze monitor](<./10 Freeze monitor.md>).
 See [10 Freeze monitor](<./10 Freeze monitor.md#stall-capture>).
 
 - `shouldCaptureStalls`
-  - the switch (off by default, desktop only): a watchdog in Electron's main process captures the JavaScript stack of a window frozen for the threshold, every threshold while it lasts, into `stall-<time>.json` and `memory-trail.jsonl` in the diagnostics folder. It also keeps `health.json` there, which tells a script outside Obsidian whether the window is stuck.
+  - the switch (off by default, desktop only): a watchdog in Electron's main process captures the JavaScript stack of a window frozen for the threshold, every threshold while it lasts, into `stall-<time>.json` and `memory-trail.jsonl` in the logs folder. It also keeps `health.json` there, which tells a script outside Obsidian whether the window is stuck.
 - `stallThresholdInSeconds`
   - how long the window must stay frozen to count as a stall (30 by default, a whole number, 5 or more).
 

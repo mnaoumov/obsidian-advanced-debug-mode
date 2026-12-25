@@ -16,6 +16,7 @@ import { Platform } from 'obsidian';
 
 import type { DebugMode } from '../debug-controls/debug-mode.ts';
 import type { EmulateMobileMode } from '../debug-controls/emulate-mobile-mode.ts';
+import type { LogsComponent } from '../diagnostics/logs-component.ts';
 import type { PluginDebugMessages } from '../plugin-debug-messages/plugin-debug-messages.ts';
 import type { PluginSettings } from './plugin-settings.ts';
 
@@ -38,6 +39,7 @@ interface PluginSettingsTabConstructorParams extends PluginSettingsTabBaseConstr
   readonly debugController: DebugController;
   readonly debugMode: DebugMode;
   readonly emulateMobileMode: EmulateMobileMode;
+  readonly logsComponent: LogsComponent;
   readonly openPluginDebugMessagesView: () => Promise<void>;
   readonly pluginDebugMessages: PluginDebugMessages;
   readonly pluginNoticeComponent: PluginNoticeComponent;
@@ -50,6 +52,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
   private readonly emulateMobileMode: EmulateMobileMode;
   private isRefreshScheduled = false;
   private isSyncingPluginDebugMessageToggles = false;
+  private readonly logsComponent: LogsComponent;
   private readonly openPluginDebugMessagesView: () => Promise<void>;
   private readonly pluginDebugMessages: PluginDebugMessages;
   private readonly pluginDebugMessageToggles = new Map<string, ToggleComponent>();
@@ -60,6 +63,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
     this.debugController = params.debugController;
     this.debugMode = params.debugMode;
     this.emulateMobileMode = params.emulateMobileMode;
+    this.logsComponent = params.logsComponent;
     this.openPluginDebugMessagesView = params.openPluginDebugMessagesView;
     this.pluginDebugMessages = params.pluginDebugMessages;
     this.pluginNoticeComponent = params.pluginNoticeComponent;
@@ -314,6 +318,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       this.getFreezeMonitorGroup(),
       this.getStallCaptureGroup(),
       this.getMemoryTroubleshootingGroup(),
+      this.getLogsGroup(),
       this.getPluginLoadDelaysGroup(),
       this.getPluginLoadTimesGroup(),
       this.getPluginDebugMessagesGroup(),
@@ -333,7 +338,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');
             f.createEl('br');
-            f.appendText('The profile is saved to the diagnostics folder, and the CPU time is summed per plugin.');
+            f.appendText('The profile is saved to the logs folder, and the CPU time is summed per plugin.');
           }),
           disabled: () => Platform.isMobile,
           name: 'Desktop: CPU profile duration',
@@ -349,7 +354,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');
             f.createEl('br');
-            f.appendText('This plugin loads first from then on, so every other plugin\'s load is in the profile. The startup is measured too, the profile is saved to the diagnostics folder and linked from the startup history, and a notice names the busiest plugins. The same as ');
+            f.appendText('This plugin loads first from then on, so every other plugin\'s load is in the profile. The startup is measured too, the profile is saved to the logs folder and linked from the startup history, and a notice names the busiest plugins. The same as ');
             appendCodeBlock(f, 'Profile the next startup');
             f.appendText('.');
           }),
@@ -497,23 +502,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }),
         this.settingEx({
           desc: createFragment((f) => {
-            f.appendText('Append every freeze to ');
-            appendCodeBlock(f, 'freeze-trail.jsonl');
-            f.appendText(' in the diagnostics folder ');
-            f.createEl('strong', { text: '(Desktop only)' });
-            f.appendText('.');
-          }),
-          disabled: () => isOff() || Platform.isMobile,
-          name: 'Write the freeze trail',
-          render: (setting) => {
-            setting.addToggle((toggle) => {
-              this.bind({ propertyName: 'shouldWriteFreezeTrail', valueComponent: toggle });
-            });
-          }
-        }),
-        this.settingEx({
-          desc: createFragment((f) => {
-            f.appendText('Keep a sampling CPU profile running in 10-second segments, and charge each freeze to the plugin whose code ran, to Obsidian, or to garbage collection, with the heaviest call stack. Each segment with freezes goes to the trail at once. Costs a fraction of a percent of the CPU; the details show the measured cost ');
+            f.appendText('Keep a sampling CPU profile running in 10-second segments, and charge each freeze to the plugin whose code ran, to Obsidian, or to garbage collection, with the heaviest call stack. Each segment with freezes goes to the logs at once. Costs a fraction of a percent of the CPU; the details show the measured cost ');
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');
           }),
@@ -526,7 +515,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           }
         }),
         this.settingEx({
-          desc: 'Show a notice once one plugin, Obsidian or garbage collection has blocked the window for this many seconds of the last 60. Many short freezes count together. The notice stays until you close it, and later culprits are added to it. Nothing is ever disabled.',
+          desc: 'Show a notice once one plugin, Obsidian or garbage collection has blocked the window for this many seconds of the last 60. Many short freezes count together. The notice stays until you close it, and later culprits are added to it. Its report is saved in the logs folder, and Open report opens it. Nothing is ever disabled.',
           disabled: () => isOff() || Platform.isMobile,
           name: 'Notice after blocked seconds',
           render: (setting) => {
@@ -567,6 +556,102 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           render: (setting) => {
             setting.addToggle((toggle) => {
               this.bind({ propertyName: 'shouldLoadFirst', valueComponent: toggle });
+            });
+          }
+        })
+      ]
+    });
+  }
+
+  private getLogsGroup(): SettingDefinitionGroup {
+    return this.settingGroupEx({
+      heading: 'Logs',
+      items: [
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('Write what the monitors find to the logs folder: every freeze and memory sample, a CPU profile and a readable report of the freezes, the stall captures, and the startup history ');
+            f.createEl('strong', { text: '(Desktop only)' });
+            f.appendText('.');
+            f.createEl('br');
+            f.appendText('A crash can only be explained by a log written before it. With this off, the notices, their details and the histories still work until Obsidian closes, and what you ask for by a command, such as a CPU profile or a heap snapshot, is still written.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Keep logs',
+          render: (setting) => {
+            setting.addToggle((toggle) => {
+              this.bind({
+                onChanged: async (shouldKeepLogs) => {
+                  this.refreshDomState();
+                  if (!shouldKeepLogs) {
+                    await this.logsComponent.offerToDeleteLogs();
+                  }
+                },
+                propertyName: 'shouldKeepLogs',
+                valueComponent: toggle
+              });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: 'Delete the logs older than this many days. Only files the plugin wrote by itself are deleted, never what you asked for by a command.',
+          disabled: () => Platform.isMobile,
+          name: 'Keep logs for days',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'logsMaxAgeInDays', valueComponent: numberComponent });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: 'When the logs take more than this, in megabytes, delete the oldest profiles, reports and stall captures. The trails count toward it, and are limited by the setting below. What you asked for by a command, and heap snapshots, do not count.',
+          disabled: () => Platform.isMobile,
+          name: 'Logs size limit',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'logsMaxSizeInMegabytes', valueComponent: numberComponent });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
+            f.appendText('When ');
+            appendCodeBlock(f, 'freeze-trail.jsonl');
+            f.appendText(', ');
+            appendCodeBlock(f, 'memory-trail.jsonl');
+            f.appendText(' or ');
+            appendCodeBlock(f, 'startup-history.jsonl');
+            f.appendText(' grows past this size, in megabytes, it is renamed to a single backup and started again.');
+          }),
+          disabled: () => Platform.isMobile || !this.pluginSettingsComponent.settings.shouldKeepLogs,
+          name: 'Trail size limit',
+          render: (setting) => {
+            setting.addNumber((numberComponent) => {
+              this.bind({ propertyName: 'trailMaxSizeInMegabytes', valueComponent: numberComponent });
+            });
+          }
+        }),
+        this.settingEx({
+          desc: createFragment((f) => {
+            const folder = this.logsComponent.getFolder();
+            if (folder === null) {
+              f.appendText('No logs are written on this device ');
+              f.createEl('strong', { text: '(Desktop only)' });
+              f.appendText('.');
+              return;
+            }
+            appendCodeBlock(f, folder);
+            f.createEl('br');
+            f.appendText('It is under the system temp folder, so the logs stay out of the vault and its sync. Your system may clean that folder.');
+          }),
+          disabled: () => Platform.isMobile,
+          name: 'Logs folder',
+          render: (setting) => {
+            setting.addButton((button) => {
+              button
+                .setButtonText('Open logs folder')
+                .onClick(() => {
+                  invokeAsyncSafely(() => this.logsComponent.openFolder());
+                });
             });
           }
         })
@@ -636,31 +721,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }),
         this.settingEx({
           desc: createFragment((f) => {
-            f.appendText('Append every sample to ');
-            appendCodeBlock(f, 'memory-trail.jsonl');
-            f.appendText(' in the diagnostics folder, with the last command, so the minutes before a crash survive it.');
-          }),
-          disabled: isOff,
-          name: 'Write the memory trail',
-          render: (setting) => {
-            setting.addToggle((toggle) => {
-              this.bind({ propertyName: 'shouldWriteMemoryTrail', valueComponent: toggle });
-            });
-          }
-        }),
-        this.settingEx({
-          desc: 'When the trail grows past this size, in megabytes, it is renamed to a single backup and started again.',
-          disabled: isOff,
-          name: 'Trail size limit',
-          render: (setting) => {
-            setting.addNumber((numberComponent) => {
-              this.bind({ propertyName: 'memoryTrailMaxSizeInMegabytes', valueComponent: numberComponent });
-            });
-          }
-        }),
-        this.settingEx({
-          desc: createFragment((f) => {
-            f.appendText('Write a heap snapshot the first time in a session that the heap reaches the critical threshold, when the disk has room for it.');
+            f.appendText('Write a heap snapshot the first time in a session that the heap reaches the critical threshold, when the disk has room for it and Keep logs is on.');
             f.createEl('br');
             f.appendText('⚠️ Obsidian stops responding while the snapshot is written, and writing it takes memory too.');
           }),
@@ -687,22 +748,6 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           render: (setting) => {
             setting.addToggle((toggle) => {
               this.bind({ propertyName: 'shouldSampleAllocations', valueComponent: toggle });
-            });
-          }
-        }),
-        this.settingEx({
-          desc: createFragment((f) => {
-            f.appendText('The folder for the memory trail, the heap snapshots, the startup history of the plugin load times, the freeze trail and the CPU profiles, as an absolute path ');
-            f.createEl('strong', { text: '(Desktop only)' });
-            f.appendText('.');
-            f.createEl('br');
-            f.appendText('Leave it empty for a folder under the system temp folder, which keeps snapshots out of the vault and its sync.');
-          }),
-          disabled: () => Platform.isMobile,
-          name: 'Diagnostics folder',
-          render: (setting) => {
-            setting.addText((text) => {
-              this.bind({ propertyName: 'memoryDiagnosticsFolder', valueComponent: text });
             });
           }
         })
@@ -917,7 +962,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           desc: createFragment((f) => {
             f.appendText('Time how long each other plugin takes to load. At startup, a notice names the slowest ones, and on desktop each startup is appended to ');
             appendCodeBlock(f, 'startup-history.jsonl');
-            f.appendText(' in the diagnostics folder, so startups can be compared.');
+            f.appendText(' in the logs folder, so startups can be compared.');
             f.createEl('br');
             f.appendText('The plugin load delays are not counted. This plugin keeps itself first in the load order while this is on.');
             f.createEl('br');
@@ -944,7 +989,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
             appendCodeBlock(f, 'stall-<time>.json');
             f.appendText(' and a line to ');
             appendCodeBlock(f, 'memory-trail.jsonl');
-            f.appendText(' in the diagnostics folder, again every threshold while the freeze lasts, so a stack that never changes shows as such. The freeze monitor cannot do this: it reports a freeze only once it ends ');
+            f.appendText(' in the logs folder, again every threshold while the freeze lasts, so a stack that never changes shows as such. The freeze monitor cannot do this: it reports a freeze only once it ends ');
             f.createEl('strong', { text: '(Desktop only)' });
             f.appendText('.');
             f.createEl('br');
@@ -952,7 +997,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
             appendCodeBlock(f, 'debugger');
             f.appendText(' statement does not stop Obsidian while it runs. It also keeps ');
             appendCodeBlock(f, 'health.json');
-            f.appendText(' in the diagnostics folder, which tells a script outside Obsidian whether the window is stuck.');
+            f.appendText(' in the logs folder, which tells a script outside Obsidian whether the window is stuck. While Keep logs is off, the health file is kept but no stack is recorded.');
           }),
           disabled: () => Platform.isMobile,
           name: 'Capture stalls',

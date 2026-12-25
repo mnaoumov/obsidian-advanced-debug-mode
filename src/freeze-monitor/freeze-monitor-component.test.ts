@@ -1,3 +1,4 @@
+import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type {
   App,
@@ -38,6 +39,7 @@ import type {
   PerformanceObserverApi
 } from './freeze-monitor-component.ts';
 
+import { LogsComponent } from '../diagnostics/logs-component.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { FreezeHistoryModal } from './freeze-history-modal.ts';
 import { FreezeMonitorComponent } from './freeze-monitor-component.ts';
@@ -67,11 +69,11 @@ interface Harness {
 
 interface HarnessOptions {
   readonly createFreezeProfiler?: (host: FreezeProfilerHost) => FreezeProfilerComponent;
-  readonly diagnosticsFolder?: string;
   // `default` leaves the trail writer out, so the component builds its own.
   readonly isDefaultTrailWriter?: boolean;
   readonly settings?: Partial<PluginSettings>;
   readonly supportedEntryTypes?: readonly string[];
+  readonly systemTemporaryFolder?: string;
   readonly trailWriter?: FreezeTrailWriter | null;
 }
 
@@ -86,7 +88,6 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
   vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
     ...pluginSettingsComponent.defaultSettings,
-    memoryDiagnosticsFolder: options.diagnosticsFolder ?? '',
     shouldMonitorFreezes: true,
     ...options.settings
   });
@@ -130,10 +131,17 @@ function createHarness(options: HarnessOptions = {}): Harness {
   // Jsdom takes a document with no window for a hidden one.
   Object.defineProperty(targetDocument, 'hidden', { configurable: true, value: false });
   let performanceNow = PERFORMANCE_NOW;
+  const app = castTo<App>({ appId: 'vault-id', commands, plugins: { manifests: { known: { name: 'Known' } } }, vault: { getName: (): string => 'Vault' } });
   const component = new FreezeMonitorComponent({
     addStatusBarItem: (): HTMLElement => statusBarItem,
-    app: castTo<App>({ commands, plugins: { manifests: { known: { name: 'Known' } } }, vault: { getName: (): string => 'Vault' } }),
+    app,
     ...(options.createFreezeProfiler && { createFreezeProfiler: options.createFreezeProfiler }),
+    logsComponent: new LogsComponent({
+      app,
+      pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
+      pluginSettingsComponent,
+      systemTemporaryFolder: options.systemTemporaryFolder ?? tmpdir()
+    }),
     now: (): number => START_TIME,
     performanceNow: (): number => performanceNow,
     performanceObserverApi,
@@ -259,10 +267,12 @@ describe('FreezeMonitorComponent', () => {
   });
 
   it('should not write the trail when it is off or there is no writer', () => {
-    const off = createHarness({ settings: { shouldWriteFreezeTrail: false } });
+    const off = createHarness({ settings: { shouldKeepLogs: false } });
     off.component.load();
     off.emit([{ duration: 400, scripts: [], startTime: 0 }]);
     expect(off.appendedLines).toEqual([]);
+    expect(off.component.getHistory()).toHaveLength(1);
+    expect(off.component.getTrailFilePath()).toBeNull();
     off.component.unload();
 
     const none = createHarness({ trailWriter: null });
@@ -324,14 +334,15 @@ describe('FreezeMonitorComponent', () => {
     component.unload();
   });
 
-  it('should write the trail into the diagnostics folder on desktop, and nowhere off it', () => {
+  it('should write the trail into the logs folder on desktop, and nowhere off it', () => {
     const folder = mkdtempSync(join(tmpdir(), 'freeze-trail-test-'));
     try {
-      const { component, emit } = createHarness({ diagnosticsFolder: folder, isDefaultTrailWriter: true });
+      const { component, emit } = createHarness({ isDefaultTrailWriter: true, systemTemporaryFolder: folder });
       component.load();
       emit([{ duration: 400, scripts: [], startTime: 0 }]);
-      expect(component.getTrailFilePath()).toBe(join(folder, 'freeze-trail.jsonl'));
-      expect(JSON.parse(readFileSync(join(folder, 'freeze-trail.jsonl'), 'utf-8'))).toMatchObject({ durationInMilliseconds: 400 });
+      const filePath = join(folder, 'obsidian-advanced-debug-mode', 'Vault-vault-id', 'freezes', 'freeze-trail.jsonl');
+      expect(component.getTrailFilePath()).toBe(filePath);
+      expect(JSON.parse(readFileSync(filePath, 'utf-8'))).toMatchObject({ durationInMilliseconds: 400 });
       component.unload();
     } finally {
       rmSync(folder, { force: true, recursive: true });
@@ -395,6 +406,7 @@ describe('FreezeMonitorComponent', () => {
       const component = new FreezeMonitorComponent({
         addStatusBarItem: (): HTMLElement => createDiv(),
         app: castTo<App>({ commands: { executeCommand: vi.fn() }, plugins: { manifests: {} } }),
+        logsComponent: castTo<LogsComponent>({}),
         pluginSettingsComponent,
         trailWriter: null
       });
@@ -415,6 +427,7 @@ describe('FreezeMonitorComponent', () => {
       const withoutApi = new FreezeMonitorComponent({
         addStatusBarItem: (): HTMLElement => createDiv(),
         app: castTo<App>({ commands: { executeCommand: vi.fn() } }),
+        logsComponent: castTo<LogsComponent>({}),
         pluginSettingsComponent,
         trailWriter: null
       });

@@ -1,11 +1,9 @@
 import {
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { evalInObsidian } from 'obsidian-integration-testing';
@@ -14,6 +12,8 @@ import {
   expect,
   it
 } from 'vitest';
+
+import { prepareLogsFolder } from '../test-helpers/logs-folder.test.helper.ts';
 
 interface HealthFile {
   readonly heap: HealthHeap | null;
@@ -62,8 +62,8 @@ const POLL_INTERVAL_IN_MILLISECONDS = 500;
 // captured again and again, and the heartbeat's return writes the `stall ended` line.
 describe('Stall capture', () => {
   it('should capture the stack of a plugin that blocks the renderer', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-stall-it-'));
-    const trailPath = join(folder, 'memory-trail.jsonl');
+    const folder = await prepareLogsFolder();
+    const trailPath = join(folder, 'memory', 'memory-trail.jsonl');
     const healthPath = join(folder, 'health.json');
     const healthFiles: HealthFile[] = [];
 
@@ -76,7 +76,8 @@ describe('Stall capture', () => {
     }
 
     function readStallFiles(): StallFile[] {
-      return readdirSync(folder).filter((name) => name.startsWith('stall-')).sort().map((name) => JSON.parse(readFileSync(join(folder, name), 'utf-8')) as StallFile);
+      const stallFolder = join(folder, 'freezes');
+      return readdirSync(stallFolder).filter((name) => name.startsWith('stall-')).sort().map((name) => JSON.parse(readFileSync(join(stallFolder, name), 'utf-8')) as StallFile);
     }
 
     function readTrail(): TrailLine[] {
@@ -85,7 +86,7 @@ describe('Stall capture', () => {
 
     try {
       await evalInObsidian({
-        async callback({ app, folder: diagnosticsFolder, probeBusyInMilliseconds, probeId, thresholdInSeconds }): Promise<void> {
+        async callback({ app, probeBusyInMilliseconds, probeId, thresholdInSeconds }): Promise<void> {
           const probeDirectory = `${app.vault.configDir}/plugins/${probeId}`;
           await app.vault.adapter.mkdir(probeDirectory);
           await app.vault.adapter.write(
@@ -100,7 +101,6 @@ module.exports = class extends Plugin { onload() { window.setTimeout(stallProbeB
           );
           await app.plugins.loadManifests();
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            memoryDiagnosticsFolder: diagnosticsFolder,
             shouldCaptureStalls: true,
             stallThresholdInSeconds: thresholdInSeconds
           });
@@ -112,7 +112,7 @@ module.exports = class extends Plugin { onload() { window.setTimeout(stallProbeB
           });
           await app.plugins.enablePlugin(probeId);
         },
-        input: { folder, probeBusyInMilliseconds: PROBE_BUSY_IN_MILLISECONDS, probeId: PROBE_ID, thresholdInSeconds: STALL_THRESHOLD_IN_SECONDS }
+        input: { probeBusyInMilliseconds: PROBE_BUSY_IN_MILLISECONDS, probeId: PROBE_ID, thresholdInSeconds: STALL_THRESHOLD_IN_SECONDS }
       });
 
       // Polled from Node.js: the renderer is blocked, so nothing can be asked of it until the probe lets go.
@@ -144,7 +144,7 @@ module.exports = class extends Plugin { onload() { window.setTimeout(stallProbeB
       // Rewritten while the renderer was blocked, about every 5 s for the 30 s past the threshold.
       expect(stuckHealthFiles.length).toBeGreaterThanOrEqual(4);
       expect(stuckHealthFiles.every((health) => health.heartbeatAgeInMilliseconds >= STALL_THRESHOLD_IN_SECONDS * 1000)).toBe(true);
-      expect(stuckHealthFiles.at(-1)?.stallFile).toMatch(/^stall-.+\.json$/);
+      expect(stuckHealthFiles.at(-1)?.stallFile).toMatch(/^freezes\/stall-.+\.json$/);
       expect(existsSync(join(folder, stuckHealthFiles.at(-1)?.stallFile ?? ''))).toBe(true);
       expect(stuckHealthFiles.at(-1)?.heap?.usedHeapBytes).toBeGreaterThan(0);
 

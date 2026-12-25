@@ -1,10 +1,8 @@
 import {
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   evalInObsidian,
@@ -15,6 +13,8 @@ import {
   expect,
   it
 } from 'vitest';
+
+import { prepareLogsFolder } from '../test-helpers/logs-folder.test.helper.ts';
 
 interface ErrorLog {
   readonly messages: string[];
@@ -61,11 +61,11 @@ const MICROSECONDS_PER_SECOND = 1_000_000;
 // row under its manifest name.
 describe('CPU profile', () => {
   it('should record a busy plugin, save the profile and charge the plugin in the summary', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-cpu-profile-it-'));
+    const folder = await prepareLogsFolder();
 
     try {
       await evalInObsidian({
-        async callback({ app, durationInSeconds, folder: diagnosticsFolder }): Promise<void> {
+        async callback({ app, durationInSeconds }): Promise<void> {
           const probeId = 'advanced-debug-mode-cpu-probe';
           const probeDirectory = `${app.vault.configDir}/plugins/${probeId}`;
           await app.vault.adapter.mkdir(probeDirectory);
@@ -81,15 +81,14 @@ module.exports = class extends Plugin { onload() { this.registerInterval(window.
           );
           await app.plugins.loadManifests();
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            cpuProfileDurationInSeconds: durationInSeconds,
-            memoryDiagnosticsFolder: diagnosticsFolder
+            cpuProfileDurationInSeconds: durationInSeconds
           });
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin(probeId);
           app.commands.executeCommandById('advanced-debug-mode:record-cpu-profile');
         },
-        input: { durationInSeconds: RECORDING_DURATION_IN_SECONDS, folder }
+        input: { durationInSeconds: RECORDING_DURATION_IN_SECONDS }
       });
 
       const rows = await pollInObsidian({
@@ -103,9 +102,9 @@ module.exports = class extends Plugin { onload() { this.registerInterval(window.
       // About 1000 ms of busy time in 2 s; far lower bound, as a busy machine stretches the intervals.
       expect(Number.parseFloat(probeRow?.[1] ?? '')).toBeGreaterThan(100);
 
-      const fileNames = readdirSync(folder).filter((fileName) => fileName.endsWith('.cpuprofile'));
+      const fileNames = readdirSync(join(folder, 'cpu-profiles')).filter((fileName) => fileName.endsWith('.cpuprofile'));
       expect(fileNames).toHaveLength(1);
-      const profile = JSON.parse(readFileSync(join(folder, fileNames[0] ?? ''), 'utf-8')) as SavedProfile;
+      const profile = JSON.parse(readFileSync(join(folder, 'cpu-profiles', fileNames[0] ?? ''), 'utf-8')) as SavedProfile;
       expect(profile.samples.length).toBeGreaterThan(0);
       expect(profile.nodes.some((node) => node.callFrame.url.includes('id=advanced-debug-mode-cpu-probe'))).toBe(true);
     } finally {
@@ -131,14 +130,13 @@ module.exports = class extends Plugin { onload() { this.registerInterval(window.
   // the protocol refuses the freeze profiler's `Profiler.setSamplingInterval` while the recording runs, and the freeze
   // profiler stops for the rest of the session ("The freeze profiler stopped" in the console).
   it('should keep a recording whole and the freeze profiler alive when the freeze profiler starts during it', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    const folder = mkdtempSync(join(tmpdir(), 'adm-cpu-profile-lease-it-'));
+    const folder = await prepareLogsFolder();
 
     try {
       await evalInObsidian({
-        async callback({ app, durationInSeconds, folder: diagnosticsFolder }): Promise<void> {
+        async callback({ app, durationInSeconds }): Promise<void> {
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({
-            cpuProfileDurationInSeconds: durationInSeconds,
-            memoryDiagnosticsFolder: diagnosticsFolder
+            cpuProfileDurationInSeconds: durationInSeconds
           });
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');
@@ -172,7 +170,7 @@ module.exports = class extends Plugin { onload() { this.registerInterval(window.
             settings['shouldProfileFreezes'] = true;
           });
         },
-        input: { durationInSeconds: LONG_RECORDING_DURATION_IN_SECONDS, folder }
+        input: { durationInSeconds: LONG_RECORDING_DURATION_IN_SECONDS }
       });
 
       await pollInObsidian({
@@ -181,9 +179,9 @@ module.exports = class extends Plugin { onload() { this.registerInterval(window.
         until: (isOpen) => isOpen
       });
 
-      const fileNames = readdirSync(folder).filter((fileName) => fileName.startsWith('cpu-profile-') && fileName.endsWith('.cpuprofile'));
+      const fileNames = readdirSync(join(folder, 'cpu-profiles')).filter((fileName) => fileName.startsWith('cpu-profile-') && fileName.endsWith('.cpuprofile'));
       expect(fileNames).toHaveLength(1);
-      const profile = JSON.parse(readFileSync(join(folder, fileNames[0] ?? ''), 'utf-8')) as SavedProfile;
+      const profile = JSON.parse(readFileSync(join(folder, 'cpu-profiles', fileNames[0] ?? ''), 'utf-8')) as SavedProfile;
       // The whole recording, not the 3 s left after a rotation at 10 s.
       expect(profile.endTime - profile.startTime).toBeGreaterThan((LONG_RECORDING_DURATION_IN_SECONDS - 1) * MICROSECONDS_PER_SECOND);
       const errors = await evalInObsidian({

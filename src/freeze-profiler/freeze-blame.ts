@@ -257,7 +257,7 @@ export function formatFreezeCulprit(culprit: FreezeCulprit, getPluginName: GetPl
 }
 
 /**
- * The report the `Copy report` button copies: the window's totals and each recent segment, as plain text for an issue.
+ * The report the `Copy report` button copies and the notice saves: the window's totals and each recent segment, as plain text for an issue.
  *
  * @param totals - The window's totals.
  * @param windowInMilliseconds - The window.
@@ -348,6 +348,16 @@ export function formatFreezeProfileTrailLine(record: FreezeProfileRecord, getPlu
  */
 export function formatShare(share: FreezeCulpritShare, blockedTimeInMilliseconds: number, getPluginName: GetPluginName): string {
   return `${formatFreezeCulprit(share.culprit, getPluginName)} ${formatShareTime(share, blockedTimeInMilliseconds)}`;
+}
+
+/**
+ * The file name of a notice's report.
+ *
+ * @param timestamp - When the notice opened, in milliseconds since the epoch.
+ * @returns `freeze-report-<time>.md`.
+ */
+export function getFreezeReportFileName(timestamp: number): string {
+  return `freeze-report-${new Date(timestamp).toISOString().replaceAll(':', '-')}.md`;
 }
 
 function formatSeconds(milliseconds: number): string {

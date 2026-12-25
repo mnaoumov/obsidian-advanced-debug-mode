@@ -35,9 +35,14 @@ export class MemoryHistoryModal extends Modal {
     contentEl.empty();
 
     const samples = this.desktopComponent.getHistory();
+    const trailFilePath = this.desktopComponent.getTrailFilePath();
     const trailParagraph = contentEl.createEl('p');
-    trailParagraph.appendText('The trail that survives a crash: ');
-    appendCodeBlock(trailParagraph, this.desktopComponent.getTrailFilePath());
+    if (trailFilePath === null) {
+      trailParagraph.appendText('The logs are off, so nothing here survives a crash. Turn on Keep logs in the settings.');
+    } else {
+      trailParagraph.appendText('The trail that survives a crash: ');
+      appendCodeBlock(trailParagraph, trailFilePath);
+    }
 
     if (samples.length === 0) {
       contentEl.createEl('p', { text: 'No samples yet. Turn on the memory monitor in the settings.' });

@@ -18,7 +18,7 @@ A slow startup is over before you could run a command. **`Profile the next start
 2. Reload the app. The recording starts in this plugin's `onload`, before the next plugin loads, and stops at layout ready (or after 2 minutes, whichever is first).
 3. A notice names the busiest plugins by self time, with a **Show** button that opens the table, titled **Startup CPU profile**. **`Show the last CPU profile`** opens it again.
 
-The recording then turns itself off, so the startup after it is not profiled. **`Cancel profiling the next startup`** turns it off before that. The profile is saved as `startup-cpu-profile-<time>.cpuprofile`, the startup is measured even with the plugin load times switched off, and its line in `startup-history.jsonl` names the profile in `cpuProfilePath` ([09 Plugin load times](<./09 Plugin load times.md>)). The plugins that loaded before `Advanced Debug Mode` are not in the profile; the notice at startup names them.
+The recording then turns itself off, so the startup after it is not profiled. **`Cancel profiling the next startup`** turns it off before that. The profile is saved as `startup-cpu-profile-<time>.cpuprofile` in the `startup` subfolder of the logs folder, the startup is measured even with the plugin load times switched off, and its line in `startup-history.jsonl` names the profile in `cpuProfilePath` ([09 Plugin load times](<./09 Plugin load times.md>)). The plugins that loaded before `Advanced Debug Mode` are not in the profile; the notice at startup names them.
 
 On mobile the command is not offered. If the settings are synced, the phone leaves the recording armed for the desktop app.
 
@@ -34,7 +34,7 @@ A plugin is recognized by its script's URL: Obsidian's desktop loader serves it 
 
 ## The profile on disk
 
-Every recording is saved as `cpu-profile-<time>.cpuprofile` in the same **Diagnostics folder** as the memory trail ([08 Memory troubleshooting](<./08 Memory troubleshooting.md>)). To see every call, open DevTools, go to the **Performance** panel, and use **Load profile**. The modal names the file.
+Every recording is saved as `cpu-profile-<time>.cpuprofile` in the `cpu-profiles` subfolder of the logs folder ([14 Logs](<./14 Logs.md>)). To see every call, open DevTools, go to the **Performance** panel, and use **Load profile**. The modal names the file.
 
 The profile is recorded through the renderer's DevTools protocol debugger. It works with DevTools open or closed, and it shares the debugger with the allocation sampler of the memory troubleshooting, so either can run while the other does.
 
