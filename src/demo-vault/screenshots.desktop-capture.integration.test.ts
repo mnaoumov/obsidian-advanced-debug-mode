@@ -219,7 +219,7 @@ async function closeConsole(): Promise<void> {
         }
 
         for (const highlighter of hostShadowRoot.querySelectorAll('.luna-dom-highlighter')) {
-          if (highlighter.instanceOf(HTMLElement)) {
+          if (highlighter instanceof HTMLElement) {
             highlighter.hide();
           }
         }
@@ -551,7 +551,7 @@ async function throwThroughAsyncBoundaries(marker: string): Promise<string> {
         // eslint-disable-next-line unicorn/prefer-scoped-selector -- The root here is a ShadowRoot, against which `:scope` matches nothing.
         const entries = [...(findConsoleRoot()?.querySelectorAll('.luna-console-logs > *') ?? new Array<Element>())];
         for (const entry of entries) {
-          if (entry.textContent.includes(text) && entry.instanceOf(HTMLElement)) {
+          if (entry.textContent.includes(text) && entry instanceof HTMLElement) {
             entry.click();
           }
         }
@@ -679,7 +679,7 @@ async function throwThroughAwaits(marker: string): Promise<string> {
         // eslint-disable-next-line unicorn/prefer-scoped-selector -- The root here is a ShadowRoot, against which `:scope` matches nothing.
         const entries = [...(findConsoleRoot()?.querySelectorAll('.luna-console-logs > *') ?? new Array<Element>())];
         for (const entry of entries) {
-          if (entry.textContent.includes(text) && entry.instanceOf(HTMLElement)) {
+          if (entry.textContent.includes(text) && entry instanceof HTMLElement) {
             entry.click();
           }
         }

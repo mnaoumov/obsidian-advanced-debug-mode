@@ -25,6 +25,9 @@ interface AppliedDelay {
   readonly name: string;
 }
 
+// Whatever Obsidian's own `loadPlugin` resolves with is handed on unchanged, a plugin that did not load included.
+type LoadPluginResult = Awaited<ReturnType<App['plugins']['loadPlugin']>>;
+
 interface PluginLoadDelaysComponentConstructorParams {
   readonly app: App;
   // `performance.now()` unless a test passes its own clock.
@@ -37,7 +40,7 @@ interface PluginLoadDelaysComponentConstructorParams {
 }
 
 interface PluginLoadDelaysComponentLoadPluginParams {
-  readonly fallback: () => Promise<Plugin>;
+  readonly fallback: () => Promise<LoadPluginResult>;
   readonly pluginId: string;
 }
 
@@ -180,7 +183,7 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     return this.app.plugins.manifests[pluginId]?.name ?? pluginId;
   }
 
-  private async loadPlugin(params: PluginLoadDelaysComponentLoadPluginParams): Promise<Plugin> {
+  private async loadPlugin(params: PluginLoadDelaysComponentLoadPluginParams): Promise<LoadPluginResult> {
     const { fallback, pluginId } = params;
     const { settings } = this.pluginSettingsComponent;
     // Obsidian's `loadPlugin` returns an already loaded plugin as is, so there is no load to delay or measure.
@@ -191,7 +194,7 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     // Only Obsidian's own load is timed, so a delay added below never counts as the plugin's time.
     // A profiled startup is measured too, so its startup history entry exists to link the profile from.
     const shouldMeasure = settings.shouldMeasurePluginLoadTimes || (this.pluginLoadTimes.isStartupProfiled() && !this.app.workspace.layoutReady);
-    const load = shouldMeasure ? (): Promise<Plugin> => this.measureLoad(pluginId, fallback) : fallback;
+    const load = shouldMeasure ? (): Promise<LoadPluginResult> => this.measureLoad(pluginId, fallback) : fallback;
     if (!settings.shouldDelayPluginLoading) {
       return await load();
     }
@@ -201,7 +204,7 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
       return await load();
     }
 
-    let plugin: Plugin;
+    let plugin: LoadPluginResult;
     if (settings.pluginLoadDelayPosition === PluginLoadDelayPosition.BeforeOnload) {
       await delay(settings.pluginLoadDelayMode, delayInMilliseconds);
       plugin = await load();
@@ -224,7 +227,7 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
     return plugin;
   }
 
-  private async measureLoad(pluginId: string, fallback: () => Promise<Plugin>): Promise<Plugin> {
+  private async measureLoad(pluginId: string, fallback: () => Promise<LoadPluginResult>): Promise<LoadPluginResult> {
     const isStartup = !this.app.workspace.layoutReady;
     const start = this.now();
     let evaluationTimeInMilliseconds: null | number = null;

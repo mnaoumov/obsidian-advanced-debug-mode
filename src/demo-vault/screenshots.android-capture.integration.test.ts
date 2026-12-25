@@ -263,7 +263,7 @@ async function closeConsole(): Promise<void> {
         }
 
         for (const highlighter of hostShadowRoot.querySelectorAll('.luna-dom-highlighter')) {
-          if (highlighter.instanceOf(HTMLElement)) {
+          if (highlighter instanceof HTMLElement) {
             highlighter.hide();
           }
         }
