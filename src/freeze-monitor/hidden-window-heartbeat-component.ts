@@ -54,10 +54,7 @@ export class HiddenWindowHeartbeatComponent extends ComponentEx {
 
   public override onload(): void {
     this.registerDomEvent(this.targetDocument, 'visibilitychange', () => {
-      // The long stack traces wrap a listener, and once they are unloaded `removeEventListener` no longer finds the wrapper.
-      if (this._loaded) {
-        this.updateRunning();
-      }
+      this.updateRunning();
     });
     this.register(() => {
       this.stop();

@@ -13,18 +13,13 @@ import { ValueWrapper } from '@mnaoumov/typescript-lib/value-wrapper';
 import { App } from 'obsidian';
 
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
-import type {
-  AfterPatchFunction,
-  AfterPatchParams
-} from './add-long-stack-traces-patch-component.ts';
 import type { PromiseHooks } from './desktop-async-long-stack-traces-component.ts';
 import type { HeapUsage } from './heap-capture-guard.ts';
 import type { GenericFunctionWithOriginalFunction } from './types.ts';
 
 import { AddLongStackTracesPatchComponent } from './add-long-stack-traces-patch-component.ts';
 import { AsyncLongStackTracesComponent } from './desktop-async-long-stack-traces-component.ts';
-import { eventHandlersMap } from './event-handlers-map.ts';
-import { EventTargetRemoveEventListenerPatchComponent } from './event-target-remove-event-listener-patch-component.ts';
+import { EventTargetPatchComponent } from './event-target-patch-component.ts';
 import {
   formatHeapCaptureGuardChange,
   HeapCaptureGuard
@@ -94,7 +89,6 @@ type LongStackTracesDesktopComponentPatchWithLongStackTracesParams<$Object exten
 
 interface PatchParams<$Object extends object> {
   readonly $object: $Object;
-  readonly afterPatch?: AfterPatchFunction;
   readonly handlerArgumentIndex: number | number[];
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Need Function generics.
   readonly methodName: ConditionalKeys<$Object, Function>;
@@ -268,15 +262,7 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
       }
     });
 
-    this.patchWithLongStackTraces({
-      $object: EventTarget.prototype,
-      afterPatch: this.afterPatchAddEventListener.bind(this),
-      handlerArgumentIndex: 1,
-      methodName: 'addEventListener',
-      stackFrameTitle: 'addEventListener'
-    });
-
-    this.addChild(new EventTargetRemoveEventListenerPatchComponent());
+    this.addChild(new EventTargetPatchComponent(this));
 
     this.patchWithLongStackTraces({
       $object: Promise.prototype,
@@ -321,19 +307,6 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
       promiseHooks: this.promiseHooks
     });
     this.addChild(this.asyncLongStackTracesComponent);
-  }
-
-  // eslint-disable-next-line typescript-dev-toolkit/params-options-name-match -- Implements the shared AfterPatchFunction callback signature, so it must reuse AfterPatchParams.
-  private afterPatchAddEventListener(params: AfterPatchParams): void {
-    const eventTarget = params.originalThis as EventTarget;
-    const [type] = params.originalArguments as Parameters<EventTarget['addEventListener']>;
-    const keys: [EventTarget, string, GenericFunctionWithOriginalFunction] = [eventTarget, type, params.fn];
-    const previousWrappedHandler = eventHandlersMap.get(keys);
-
-    if (previousWrappedHandler) {
-      eventTarget.removeEventListener(type, previousWrappedHandler);
-    }
-    eventHandlersMap.set(keys, params.wrappedFunction);
   }
 
   private applyStackTraceLimit(lines: string[]): void {
@@ -524,7 +497,6 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
     this.addChild(
       new AddLongStackTracesPatchComponent({
         $object: generic$Object,
-        afterPatch: params.afterPatch,
         handlerArgumentIndex: params.handlerArgumentIndex,
         longStackTracesDesktopComponent: this,
         methodName: params.methodName,

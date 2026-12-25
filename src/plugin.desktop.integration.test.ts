@@ -158,6 +158,87 @@ describe('Desktop Integration', () => {
     expect(stack).toContain('scheduleThen');
   });
 
+  // The native `removeEventListener` knows only the function that is really attached, so this fails when the plugin
+  // leaves its wrappers behind.
+  it('should let a listener added with long stack traces on be removed after the plugin is disabled', async () => {
+    interface ListenerCalls {
+      readonly capture: number;
+      readonly function: number;
+      readonly object: number;
+      readonly once: number;
+      readonly signal: number;
+    }
+
+    interface ListenerCallsResult {
+      readonly afterDisable: ListenerCalls;
+      readonly afterRemoval: ListenerCalls;
+      readonly whileEnabled: ListenerCalls;
+    }
+
+    const result = await evalInObsidian({
+      async callback({ app }): Promise<ListenerCallsResult> {
+        const pluginId = 'advanced-debug-mode';
+        const eventType = 'advanced-debug-mode-listener-probe';
+        const calls = { capture: 0, function: 0, object: 0, once: 0, signal: 0 };
+        const abortController = new AbortController();
+
+        function count(name: keyof typeof calls): void {
+          calls[name]++;
+        }
+
+        function functionListener(): void {
+          count('function');
+        }
+
+        function captureListener(): void {
+          count('capture');
+        }
+
+        const objectListener: EventListenerObject = {
+          handleEvent(): void {
+            count('object');
+          }
+        };
+
+        activeDocument.addEventListener(eventType, functionListener);
+        activeDocument.addEventListener(eventType, captureListener, { capture: true });
+        activeDocument.addEventListener(eventType, objectListener);
+        activeDocument.addEventListener(eventType, () => {
+          count('once');
+        }, { once: true });
+        activeDocument.addEventListener(eventType, () => {
+          count('signal');
+        }, { signal: abortController.signal });
+
+        activeDocument.dispatchEvent(new Event(eventType));
+        const whileEnabled = { ...calls };
+
+        await app.plugins.disablePlugin(pluginId);
+        try {
+          activeDocument.dispatchEvent(new Event(eventType));
+          const afterDisable = { ...calls };
+
+          activeDocument.removeEventListener(eventType, functionListener);
+          activeDocument.removeEventListener(eventType, captureListener, true);
+          activeDocument.removeEventListener(eventType, objectListener);
+          abortController.abort();
+          activeDocument.dispatchEvent(new Event(eventType));
+
+          return { afterDisable, afterRemoval: calls, whileEnabled };
+        } finally {
+          await app.plugins.enablePlugin(pluginId);
+        }
+      }
+    });
+
+    const afterDisable: ListenerCalls = { capture: 2, function: 2, object: 2, once: 1, signal: 2 };
+    expect(result).toEqual({
+      afterDisable,
+      afterRemoval: afterDisable,
+      whileEnabled: { capture: 1, function: 1, object: 1, once: 1, signal: 1 }
+    });
+  });
+
   it('should keep AggregateError errors and message with long stack traces on', async () => {
     const result = await evalInObsidian({
       callback() {

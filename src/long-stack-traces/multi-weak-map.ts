@@ -30,18 +30,15 @@ class Node<Value> {
 export class MultiWeakMap<Keys extends unknown[], Value> {
   private readonly rootNode = new Node<Value>();
 
-  public get(keys: Keys): null | Value {
-    let node: Node<Value> | null = this.rootNode;
-
-    for (const key of keys) {
-      node = node.getChildNode(key);
-
-      if (!node) {
-        return null;
-      }
+  public delete(keys: Keys): void {
+    const node = this.findNode(keys);
+    if (node) {
+      node.value = undefined;
     }
+  }
 
-    return node.value ?? null;
+  public get(keys: Keys): null | Value {
+    return this.findNode(keys)?.value ?? null;
   }
 
   public set(keys: Keys, value: Value): void {
@@ -52,6 +49,20 @@ export class MultiWeakMap<Keys extends unknown[], Value> {
     }
 
     node.value = value;
+  }
+
+  private findNode(keys: Keys): Node<Value> | null {
+    let node: Node<Value> | null = this.rootNode;
+
+    for (const key of keys) {
+      node = node.getChildNode(key);
+
+      if (!node) {
+        return null;
+      }
+    }
+
+    return node;
   }
 }
 

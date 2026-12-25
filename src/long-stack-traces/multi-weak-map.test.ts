@@ -46,6 +46,16 @@ describe('MultiWeakMap', () => {
     expect(map.get([key])).toBe('second');
   });
 
+  it('should delete a value, and ignore a missing key', () => {
+    const map = new MultiWeakMap<[object], string>();
+    const key = {};
+    map.set([key], 'value');
+    map.delete([{}]);
+    expect(map.get([key])).toBe('value');
+    map.delete([key]);
+    expect(map.get([key])).toBeNull();
+  });
+
   it('should handle mixed object and primitive keys', () => {
     const map = new MultiWeakMap<[object, string, object], number>();
     const object1 = {};
