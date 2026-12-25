@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 1.21.0
+
+This release has 1 new feature, 3 fixes and 1 improvement. 5 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **commands:** add `Request a feature` and `Start a discussion`
+
+### Fixed
+
+- **freeze-monitor:** say that new installers report no freeze of a hidden window
+- **notices:** show a plugin's name as code and without its id
+- **freeze-monitor:** record freezes of a hidden window, and keep one blocked-window notice
+
+### Improved
+
+- **freeze-profiler:** stop freezing the window between segments, and show the profiler's real cost
+
 ## 1.20.0
 
 This release has 1 new feature and 3 documentation changes. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
