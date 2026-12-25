@@ -43,10 +43,8 @@ export class FreezeHistoryModal extends Modal {
       if (entryTypes.includes(FreezeEntryType.LongAnimationFrame)) {
         appendCodeBlock(intro, FreezeEntryType.LongAnimationFrame);
         intro.appendText(' entries. Chromium names Obsidian\'s own scripts, but not plugin code, which shows as Not attributed; the activity column gives the last command.');
-        if (entryTypes.includes(FreezeEntryType.LongTask)) {
-          intro.appendText(' A hidden window renders no frames, so there the freezes come from ');
-          appendCodeBlock(intro, FreezeEntryType.LongTask);
-          intro.appendText(' entries, which give the duration only, and which Chromium 156 no longer reports there.');
+        if (entryTypes.includes(FreezeEntryType.Heartbeat)) {
+          intro.appendText(' A hidden window renders no frames, so there the plugin measures the freezes itself, with a timer. That gives the duration only, up to 50 ms short.');
         }
       } else {
         appendCodeBlock(intro, FreezeEntryType.LongTask);

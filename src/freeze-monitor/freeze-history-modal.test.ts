@@ -61,12 +61,12 @@ describe('FreezeHistoryModal', () => {
     expect(modal.contentEl.textContent).toContain('/tmp/freeze-trail.jsonl');
   });
 
-  it('should say the freezes of a hidden window come from long tasks where both are reported', () => {
-    const both = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask], records: [], trailFilePath: null });
-    expect(both.contentEl.textContent).toContain('A hidden window renders no frames, so there the freezes come from longtask entries, which give the duration only, and which Chromium 156 no longer reports there.');
+  it('should say how the freezes of a hidden window are measured where the heartbeat runs', () => {
+    const both = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame, FreezeEntryType.Heartbeat], records: [], trailFilePath: null });
+    expect(both.contentEl.textContent).toContain('A hidden window renders no frames, so there the plugin measures the freezes itself, with a timer.');
 
     const framesOnly = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame], records: [], trailFilePath: null });
-    expect(framesOnly.contentEl.textContent).not.toContain('longtask');
+    expect(framesOnly.contentEl.textContent).not.toContain('hidden window');
   });
 
   it('should list the freezes newest first, with their attribution', () => {

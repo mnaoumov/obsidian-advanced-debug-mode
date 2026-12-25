@@ -2,6 +2,8 @@
 // runs in the app.
 
 export enum FreezeEntryType {
+  // Not Chromium's: a late beat of the timer that runs while the window is hidden.
+  Heartbeat = 'heartbeat',
   LongAnimationFrame = 'long-animation-frame',
   LongTask = 'longtask'
 }
@@ -51,7 +53,9 @@ interface BuildFreezeRecordFromLongAnimationFrameOptions {
   readonly timeOrigin: number;
 }
 
-type BuildFreezeRecordFromLongTaskOptions = BuildFreezeRecordFromLongAnimationFrameOptions;
+interface BuildUnattributedFreezeRecordOptions extends BuildFreezeRecordFromLongAnimationFrameOptions {
+  readonly entryType: FreezeEntryType;
+}
 
 interface LongAnimationFrameScriptLike {
   readonly duration: number;
@@ -80,18 +84,11 @@ interface UnattributedFreezeSource {
   readonly kind: 'unattributed';
 }
 
-interface VisibilityChange {
-  readonly isHidden: boolean;
-  readonly timestamp: number;
-}
-
 // Each task that runs longer than this blocks input for the rest, which is how Chromium defines `blockingDuration`.
 const LONG_TASK_THRESHOLD_IN_MILLISECONDS = 50;
 const MILLISECONDS_IN_SECOND = 1000;
 // The trail keeps durations to a tenth of a millisecond.
 const ROUNDING_FACTOR = 10;
-// An entry is delivered right after its task, so only the latest changes are ever looked up.
-const VISIBILITY_CHANGE_CAPACITY = 100;
 
 /**
  * Obsidian's own scripts: `app://obsidian.md/` on the desktop app, `http://localhost/` and `capacitor://localhost/` on
@@ -122,41 +119,6 @@ export class FreezeHistory {
 
   public getRecords(): readonly FreezeRecord[] {
     return [...this.records];
-  }
-}
-
-/**
- * When the window was hidden and when it was visible, for entries that are delivered after the state may have changed.
- */
-export class VisibilityHistory {
-  // Newest first.
-  private readonly changes: VisibilityChange[];
-
-  public constructor(isInitiallyHidden: boolean) {
-    this.changes = [{ isHidden: isInitiallyHidden, timestamp: -Infinity }];
-  }
-
-  /**
-   * Adds a change.
-   *
-   * @param timestamp - When it happened, on the clock of `performance.now()`.
-   * @param isHidden - Whether the window is hidden from then on.
-   */
-  public add(timestamp: number, isHidden: boolean): void {
-    this.changes.unshift({ isHidden, timestamp });
-    if (this.changes.length > VISIBILITY_CHANGE_CAPACITY) {
-      this.changes.pop();
-    }
-  }
-
-  /**
-   * Whether the window was hidden at a time.
-   *
-   * @param timestamp - The time, on the clock of `performance.now()`.
-   * @returns Whether it was hidden; `false` for a time before the changes that are kept.
-   */
-  public isHiddenAt(timestamp: number): boolean {
-    return this.changes.find((change) => change.timestamp <= timestamp)?.isHidden ?? false;
   }
 }
 
@@ -198,19 +160,20 @@ export function buildFreezeRecordFromLongAnimationFrame(entry: LongAnimationFram
 }
 
 /**
- * Builds a freeze record from a `longtask` entry, which says how long the task ran and nothing about whose code it was.
+ * Builds a freeze record from a source that says how long the window was busy and nothing about whose code it was: a
+ * `longtask` entry, or a late heartbeat.
  *
  * @param entry - The entry.
  * @param options - The context.
  * @returns The record.
  */
-export function buildFreezeRecordFromLongTask(entry: Pick<LongAnimationFrameEntryLike, 'duration' | 'startTime'>, options: BuildFreezeRecordFromLongTaskOptions): FreezeRecord {
+export function buildUnattributedFreezeRecord(entry: Pick<LongAnimationFrameEntryLike, 'duration' | 'startTime'>, options: BuildUnattributedFreezeRecordOptions): FreezeRecord {
   return {
     activity: options.activity,
     attributions: [{ durationInMilliseconds: entry.duration, invoker: '', source: { kind: 'unattributed' } }],
     blockingDurationInMilliseconds: Math.max(entry.duration - LONG_TASK_THRESHOLD_IN_MILLISECONDS, 0),
     durationInMilliseconds: entry.duration,
-    entryType: FreezeEntryType.LongTask,
+    entryType: options.entryType,
     timestamp: Math.round(options.timeOrigin + entry.startTime)
   };
 }
