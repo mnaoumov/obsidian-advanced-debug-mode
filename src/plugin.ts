@@ -1,4 +1,3 @@
-import { OpenBugReportCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-bug-report-command-handler';
 import { OpenDemoVaultCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-demo-vault-command-handler';
 import { OpenSettingsCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-settings-command-handler';
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
@@ -69,7 +68,13 @@ import {
 } from './startup-bisect/startup-bisect-commands.ts';
 import { StartupBisectComponent } from './startup-bisect/startup-bisect-component.ts';
 
+const GITHUB_REPO = 'mnaoumov/obsidian-advanced-debug-mode';
+
 export class Plugin extends PluginBase {
+  protected override getGitHubRepo(): string {
+    return GITHUB_REPO;
+  }
+
   protected override async onloadImpl(): Promise<void> {
     const pluginSettingsComponent = this.addChild(
       new PluginSettingsComponent({
@@ -168,7 +173,8 @@ export class Plugin extends PluginBase {
     });
     this.addChild(
       new PluginSettingsTabComponent({
-        gitHubRepo: 'mnaoumov/obsidian-advanced-debug-mode',
+        commandHandlerComponent: this.commandHandlerComponent,
+        gitHubRepo: GITHUB_REPO,
         plugin: this,
         pluginSettingsTab
       })
@@ -255,11 +261,6 @@ export class Plugin extends PluginBase {
         pluginName: this.manifest.name,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginSettingsComponent
-      }),
-      new OpenBugReportCommandHandler({
-        app: this.app,
-        gitHubRepo: 'mnaoumov/obsidian-advanced-debug-mode',
-        pluginId: this.manifest.id
       }),
       new OpenDemoVaultCommandHandler({
         app: this.app,

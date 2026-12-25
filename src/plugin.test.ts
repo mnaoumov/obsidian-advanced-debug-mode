@@ -5,7 +5,6 @@ import type {
   PluginManifest
 } from 'obsidian';
 
-import { OpenBugReportCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-bug-report-command-handler';
 import { OpenDemoVaultCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-demo-vault-command-handler';
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
@@ -19,6 +18,7 @@ import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import { Component } from 'obsidian';
 import {
   App,
+  Plugin as PluginHost,
   WorkspaceLeaf
 } from 'obsidian-test-mocks/obsidian';
 import {
@@ -55,10 +55,6 @@ import { PluginSettingsTab } from './settings/plugin-settings-tab.ts';
 
 // --- Collaborator obsidian-lib components added as children: stub as constructor spies that return a real Component so the real addChild lifecycle can load them while capturing constructor args. ---
 
-vi.mock('@mnaoumov/obsidian-lib/data-handler', () => ({
-  PluginDataHandler: vi.fn()
-}));
-
 vi.mock('@mnaoumov/obsidian-lib/components/plugin-settings-tab-component', () => ({
   // eslint-disable-next-line prefer-arrow-callback -- a vi.fn constructor stub must be a function (not an arrow) so `new` works and returns a loadable Component.
   PluginSettingsTabComponent: vi.fn(function pluginSettingsTabComponentStub() {
@@ -74,10 +70,6 @@ vi.mock('@mnaoumov/obsidian-lib/command-handlers/open-demo-vault-command-handler
 
 vi.mock('@mnaoumov/obsidian-lib/command-handlers/open-settings-command-handler', () => ({
   OpenSettingsCommandHandler: vi.fn()
-}));
-
-vi.mock('@mnaoumov/obsidian-lib/plugin/plugin-event-source', () => ({
-  PluginEventSourceImpl: vi.fn()
 }));
 
 // --- The plugin's OWN sibling modules. ---
@@ -237,8 +229,7 @@ describe('Plugin', () => {
     expect(castTo<Pick<CpuProfileComponent, 'startStartupProfile'>>(vi.mocked(CpuProfileComponent).mock.results[0]?.value).startStartupProfile).toHaveBeenCalledOnce();
     expect(registerCommandHandlers).toHaveBeenCalledOnce();
     // The handlers are built lazily by a factory, so build them here.
-    const commandHandlers = registerCommandHandlers.mock.calls[0]?.[0]();
-    expect(commandHandlers).toEqual(expect.arrayContaining([expect.any(OpenBugReportCommandHandler)]));
+    registerCommandHandlers.mock.calls[0]?.[0]();
     expect(OpenDemoVaultCommandHandler).toHaveBeenCalledOnce();
     // The abort command is the only hotkey-bindable way to reach the shared abort controller, so its
     // registration is the thing that makes the feature exist at all.
@@ -277,6 +268,19 @@ describe('Plugin', () => {
     vi.mocked(LongStackTracesComponent).mock.calls[0]?.[0].onHeapCaptureGuardChange?.('long stack traces paused');
     expect(recordEvent).toHaveBeenCalledWith('long stack traces paused');
     expect(addChildSpy.mock.calls.map(([child]) => child)).toContain(vi.mocked(DebugSwitchesComponent).mock.results[0]?.value);
+  });
+
+  it('should register the Report a bug, Request a feature and Start a discussion commands', async () => {
+    const plugin = new Plugin(app, manifest);
+    // The base class registers them before `onloadImpl`, whose own handlers are stubbed in this suite.
+    vi.spyOn(castTo<PluginInternals>(plugin), 'onloadImpl').mockResolvedValue(undefined);
+
+    await plugin.onload();
+
+    const { commands__: commands } = PluginHost.fromOriginalType2__(plugin);
+    expect(commands.has('report-bug')).toBe(true);
+    expect(commands.has('request-feature')).toBe(true);
+    expect(commands.has('start-discussion')).toBe(true);
   });
 
   it('should not wire the long-running-tasks component when the vault has no desktop adapter', async () => {
