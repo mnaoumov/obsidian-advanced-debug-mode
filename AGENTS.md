@@ -372,6 +372,12 @@ Read in Obsidian 1.15.0's `app.js` (`Plugins.initialize` / `enablePlugin` / `loa
 
 ## Testing notes
 
+### A block of 400 ms can be reported as 399.9 ms
+
+- **Chromium coarsens the times of a `long-animation-frame` entry on its own**, apart from the `performance.now()` a probe's busy-wait reads. Measured over 40 freezes of 400 ms: 399.9 to 402.1 ms, two of them below 400.
+- **So never compare a recorded duration with the probe's exact length.** The plugin-timer test did, its probe blocks once, and about 1 run in 15 timed out although the freeze was recorded.
+- **Tell what was recorded when such a wait times out**: the cleanup deletes the trail, and the harness's failure files are written after it, so they show the state after the cleanup.
+
 ### A test drives the modal it opened, never the first `.prompt` in the document
 
 - **A document-wide `.prompt` query matches the OLDEST prompt in the DOM**, which can be one an earlier pick or suite left closing. The `Toggle debug messages for a plugin` test typed its query there while the new picker kept every plugin listed, and its narrowing wait ran out on a loaded machine only.

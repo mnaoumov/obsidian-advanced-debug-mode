@@ -39,6 +39,8 @@ const FREEZE_TIMEOUT_IN_MILLISECONDS = 30_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 120_000;
 // Far above the 200 ms default threshold, so the probe's freeze is recorded however the frame boundaries fall.
 const PROBE_FREEZE_IN_MILLISECONDS = 400;
+// Chromium coarsens an entry's times on its own, so it reports the 400 ms block as 399.9 ms now and then.
+const DURATION_TOLERANCE_IN_MILLISECONDS = 10;
 const SETTLE_IN_MILLISECONDS = 1000;
 // A heartbeat record is up to one interval short.
 const HEARTBEAT_INTERVAL_IN_MILLISECONDS = 50;
@@ -93,6 +95,10 @@ describe('Freeze monitor', () => {
   it('should record a plugin timer that blocks the renderer', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     const folder = await prepareLogsFolder();
 
+    function findProbeRecord(): null | TrailRecord {
+      return readTrail(folder).find((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS - DURATION_TOLERANCE_IN_MILLISECONDS) ?? null;
+    }
+
     try {
       await evalInObsidian({
         async callback({ app, probeFreezeInMilliseconds }): Promise<void> {
@@ -119,14 +125,23 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
         input: { probeFreezeInMilliseconds: PROBE_FREEZE_IN_MILLISECONDS }
       });
 
-      const statusBarText = await pollInObsidian({
-        poll: () => document.querySelector('.advanced-debug-mode-freeze-status')?.textContent ?? '',
-        timeoutInMilliseconds: FREEZE_TIMEOUT_IN_MILLISECONDS,
-        // The status bar is read before the trail, so both must show the freeze in the same round.
-        until: (polledText) => polledText.includes('longest') && readTrail(folder).some((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS)
-      });
+      let statusBarText = '';
+      try {
+        await pollInObsidian({
+          poll: () => document.querySelector('.advanced-debug-mode-freeze-status')?.textContent ?? '(no status bar item)',
+          timeoutInMilliseconds: FREEZE_TIMEOUT_IN_MILLISECONDS,
+          until: (polledText) => {
+            statusBarText = polledText;
+            // The status bar is read before the trail, so both must show the freeze in the same round.
+            return polledText.includes('longest') && findProbeRecord() !== null;
+          }
+        });
+      } catch (error) {
+        // The probe blocks once and the cleanup deletes the trail, so what was recorded is told here or never.
+        throw new Error(`The probe's freeze was not found. Status bar: ${statusBarText}. Trail: ${JSON.stringify(readTrail(folder))}`, { cause: error });
+      }
 
-      const probeRecord = readTrail(folder).find((record) => record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS);
+      const probeRecord = findProbeRecord();
       expect(statusBarText).toMatch(/^Freezes: \d+, longest \d/);
       expect(probeRecord?.entryType).toBe('long-animation-frame');
       expect(probeRecord?.attributions[0]?.source).toBe('Not attributed');
