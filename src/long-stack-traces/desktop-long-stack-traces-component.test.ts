@@ -1013,55 +1013,6 @@ describe('LongStackTracesComponentDesktop', () => {
     component.unload();
   });
 
-  it('should handle removeEventListener with null callback', () => {
-    const { component } = createComponent();
-    component.load();
-
-    const target = new EventTarget();
-
-    expect(() => {
-      target.removeEventListener('test', null);
-    }).not.toThrow();
-
-    component.unload();
-  });
-
-  it('should handle EventListenerObject in addEventListener', () => {
-    const { component } = createComponent();
-    component.load();
-
-    const handler = {
-      handleEvent: vi.fn()
-    };
-    const target = new EventTarget();
-
-    target.addEventListener('test', handler);
-    target.dispatchEvent(new Event('test'));
-    expect(handler.handleEvent).toHaveBeenCalledOnce();
-
-    component.unload();
-  });
-
-  it('should handle EventListenerObject in removeEventListener without throwing', () => {
-    const { component } = createComponent();
-    component.load();
-
-    const handler = {
-      handleEvent: vi.fn()
-    };
-    const target = new EventTarget();
-
-    target.addEventListener('test', handler);
-
-    // removeEventListener with EventListenerObject exercises the
-    // isEventListenerObject branch in RemoveEventListenerPatchComponent
-    expect(() => {
-      target.removeEventListener('test', handler);
-    }).not.toThrow();
-
-    component.unload();
-  });
-
   it('should not save settings when stackTraceLimit is changed via setter', () => {
     const { component, pluginSettingsComponent } = createComponent();
     component.load();
@@ -1169,25 +1120,6 @@ describe('LongStackTracesComponentDesktop', () => {
     }).then(() => {
       component.unload();
     });
-  });
-
-  it('should remove previous wrapped handler when re-registering same listener', () => {
-    const { component } = createComponent();
-    component.load();
-
-    const listener = vi.fn();
-    const target = new EventTarget();
-
-    // Register the same listener twice — the second registration should
-    // remove the previous wrapped handler via afterPatchAddEventListener
-    target.addEventListener('test', listener);
-    target.addEventListener('test', listener);
-
-    target.dispatchEvent(new Event('test'));
-    expect(listener).toHaveBeenCalledOnce();
-
-    target.removeEventListener('test', listener);
-    component.unload();
   });
 
   it('should use Infinity for stackTraceLimit when setting value is 0', () => {

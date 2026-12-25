@@ -101,9 +101,10 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
   - `long-stack-traces/heap-capture-guard.ts` — `HeapCaptureGuard`: pauses the captures while the heap is at or over `memoryWarningThresholdInPercent` (read at most once a second through the injected `v8.getHeapStatistics()`), resumes 5 points below it, and formats the pause and resume lines the plugin writes to the memory trail through `DesktopMemoryMonitorComponent.recordEvent`
   - `long-stack-traces/desktop-async-long-stack-traces-component.ts` — `v8.promiseHooks`-based async stack-trace capture (desktop only); see below for why not `async_hooks`
   - `long-stack-traces/event-listener.ts` — `isEventListenerObject` type guard
-  - `long-stack-traces/event-handlers-map.ts` — `MultiWeakMap` mapping `(target, type, handler)` to wrapped handlers
-  - `long-stack-traces/add-long-stack-traces-patch-component.ts` — `MonkeyAroundComponent` that wraps handler args so each invocation records a stack frame
-  - `long-stack-traces/event-target-remove-event-listener-patch-component.ts` — patches `removeEventListener` to remove the wrapped handler
+  - `long-stack-traces/event-listener-registry.ts` — `EventListenerRegistry`: the listeners attached through a wrapper, looked up by target, callback, type and `capture`, and listed in the order they were added; holds them weakly, and counts one whose `signal` aborted as gone
+  - `long-stack-traces/add-long-stack-traces-patch-component.ts` — `MonkeyAroundComponent` that wraps the callbacks handed to timers, microtasks and `Promise` methods, so each invocation records a stack frame
+  - `long-stack-traces/wrapped-callback.ts` — `wrapWithStackFrame`, the wrapper every patch uses, and `isEngineCallback`, the check for the engine's own functions that are left alone
+  - `long-stack-traces/event-target-patch-component.ts` — `EventTargetPatchComponent`: patches `addEventListener` and `removeEventListener` together, and on unload puts each original listener back in place of its wrapper. See below
   - `operations/file-system-adapter-queue-patch-component.ts` — patches `FileSystemAdapter.queue` (while either setting below is on) to log timed-out task details, and to log a queued operation's error at the `failedQueuedOperationLogLevel` (`Off` by default) and then throw it again. `Debug` goes through the `advanced-debug-mode:failed-queued-operations` debug namespace, not a bare `console.debug`, which the shared `no-console` config forbids and whose disable comment is restricted
   - `operations/file-system-adapter-things-happening-patch-component.ts` — patches `thingsHappening` to disable the long-running-task timeout
   - `notices/notice-logger-component.ts` — `NoticeLoggerComponent` (`MonkeyAroundComponent`): patches `Notice.prototype.setAutoHide` (first call per notice) and `setMessage` to log each notice's text with a local timestamp through the `advanced-debug-mode:notices` debug namespace, with the source the call stack names. See below
@@ -186,6 +187,17 @@ Measured, not assumed: one vault's allocation profile charged 1.61 GB in about 6
 - **The heap guard pauses captures, not error formatting.** While paused, a call passes its original handlers through, and errors created then still get the frames of callbacks scheduled before the pause.
 - **`long-stack-traces-allocation.benchmark.test.ts` is the measurement and the regression check.** It runs in the unit project at 50,000 reactions with a byte budget per reaction. `LONG_STACK_TRACES_BENCHMARK_REACTIONS=1000000` gives the full benchmark, and `LONG_STACK_TRACES_BENCHMARK_REPORT=<file>` appends its numbers, because the unit setup swallows the console. It counts allocation with the inspector's sampling heap profiler, collected objects included. At one million reactions a `then` reaction cost 4,893 bytes before this design and 1,663 after, and a `Promise.all` element 9,390 and 264. Its settings are a plain object: a spied getter records every call, and the settings are read on every capture.
 - **`vitest`'s runner calls `then` on the promises it awaits**, through the same patched `Promise.prototype`, so a unit test counts captures only over synchronous code.
+
+### A wrapped event listener is swapped back for its original on unload
+
+The browser removes only the function that was really attached. Up to 1.21.0 the wrappers stayed after the feature unloaded (the plugin disabled, or any settings save, which reloads it), so no `removeEventListener` call found them, and every listener Obsidian or a plugin had added meanwhile stayed for good.
+
+- **On unload `EventTargetPatchComponent` attaches each original with its own options in place of its wrapper**, in the order they were added. Keeping the patches installed instead was refused: `EventTarget.prototype` would stay patched after a disable, one layer more per enable.
+- **The cost**: the browser reads a target's listener list before it runs it, so a listener on the very target whose event is being dispatched during the unload misses that one event.
+- **A registration must never outlive its listener**, or the unload attaches a listener that was already gone. So a `once` listener leaves the registry when it fires, an aborted `signal` counts as detached, and a removal goes through the patch.
+- **The callback itself is the key**, function or object. A `handleEvent.bind(...)` key is a new function each time and never matches. `capture` is part of the key, as it is for the browser.
+- **Adding a listener that already has a wrapper passes the same wrapper on**, so the browser ignores the repeated call by itself. Adding one with no wrapper first removes the original, which may be attached from before the patch and would otherwise run beside its wrapper.
+- **The registry holds registrations weakly**; the wrapper's closure keeps its own registration alive while it is attached. Do not make the ordered list strong: it would keep every element that ever got a listener.
 
 ### Async long stack traces use `v8.promiseHooks`, and the hooks skip console evaluations
 
@@ -280,7 +292,6 @@ Measured in a harness-owned desktop Obsidian 1.16.2 with `hide()` and `minimize(
 - **A late beat counts only if the process used at least 5% of the gap in processor time.** A system sleep (on Windows `performance.now()` runs on through it), a throttled timer and a paused debugger use next to none. The cost: a wait that blocks without computing, such as a synchronous read from a slow network drive, is not recorded.
 - **The timers of a hidden window are not throttled**, because Obsidian passes `disable-background-timer-throttling`. Without that switch every beat would be late, and the processor check would drop them.
 - **The change of visibility counts as a beat**, so a freeze that ends as the window is shown is recorded. One that starts in a visible window is its frame, also when the window is hidden before it ends, and the heartbeat starts only after it.
-- **The heartbeat's listener checks `_loaded`**, because the long stack traces register a wrapper for a listener, and once they are unloaded, which is first on a plugin disable, `removeEventListener` with the original handler does not find it. The unloaded component's listener then started a second timer, so one freeze was recorded twice. Only the desktop integration test, run after the CPU profile suite in the same app, showed it.
 - **The profiler's segments were refused as the source**: they are already in the trail as `cpu-profile` lines, and with the profiler off there would be nothing.
 - **The harness's window is off-screen, which counts as visible.** A test of the hidden state calls `win.electron.remote.getCurrentWindow().hide()` and `showInactive()`, and waits for `document.hidden`.
 

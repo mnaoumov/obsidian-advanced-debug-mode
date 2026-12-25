@@ -129,15 +129,6 @@ describe('HiddenWindowHeartbeatComponent', () => {
     component.unload();
     expect(vi.getTimerCount()).toBe(0);
   });
-
-  it('should stay stopped when its listener outlives it', () => {
-    const { component, setHidden, targetDocument } = createHarness(false);
-    vi.spyOn(targetDocument, 'removeEventListener').mockReturnValue(undefined);
-    component.load();
-    component.unload();
-    setHidden(true);
-    expect(vi.getTimerCount()).toBe(0);
-  });
 });
 
 describe('createProcessorTimeReader', () => {
