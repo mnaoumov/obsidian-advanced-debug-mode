@@ -40,18 +40,14 @@ const TEST_TIMEOUT_IN_MILLISECONDS = 120_000;
 // Far above the 200 ms default threshold, so the probe's freeze is recorded however the frame boundaries fall.
 const PROBE_FREEZE_IN_MILLISECONDS = 400;
 const SETTLE_IN_MILLISECONDS = 1000;
+// A heartbeat record is up to one interval short.
+const HEARTBEAT_INTERVAL_IN_MILLISECONDS = 50;
 const START_TOLERANCE_IN_MILLISECONDS = 200;
 
-interface WindowFreeze {
-  // Whether Chromium itself gave a `longtask` entry for the freeze, read by an observer beside the plugin's.
-  readonly isLongTaskReported: boolean;
-  readonly startTimestamp: number;
-}
-
 // Blocks the renderer in a timer of its own, once the window has the wanted state, and returns when that started.
-async function freezeWindow(isHidden: boolean): Promise<WindowFreeze> {
+async function freezeWindow(isHidden: boolean): Promise<number> {
   return evalInObsidian({
-    async callback({ durationInMilliseconds, settleInMilliseconds, shouldHide }): Promise<WindowFreeze> {
+    async callback({ durationInMilliseconds, settleInMilliseconds, shouldHide }): Promise<number> {
       const browserWindow = (window.electron as Partial<InteropElectronModule> | undefined)?.remote?.getCurrentWindow() as ElectronWindow | undefined;
       if (shouldHide) {
         browserWindow?.hide();
@@ -63,11 +59,6 @@ async function freezeWindow(isHidden: boolean): Promise<WindowFreeze> {
       }
       // Past the frames the change itself causes.
       await sleep(500);
-      let isLongTaskReported = false;
-      const observer = new PerformanceObserver((list) => {
-        isLongTaskReported ||= list.getEntries().some((entry) => entry.duration >= durationInMilliseconds);
-      });
-      observer.observe({ type: 'longtask' });
       const freezeStartTimestamp = await new Promise<number>((resolve) => {
         window.setTimeout(() => {
           const startTimestamp = Date.now();
@@ -79,8 +70,7 @@ async function freezeWindow(isHidden: boolean): Promise<WindowFreeze> {
         }, 0);
       });
       await sleep(settleInMilliseconds);
-      observer.disconnect();
-      return { isLongTaskReported, startTimestamp: freezeStartTimestamp };
+      return freezeStartTimestamp;
     },
     input: { durationInMilliseconds: PROBE_FREEZE_IN_MILLISECONDS, settleInMilliseconds: SETTLE_IN_MILLISECONDS, shouldHide: isHidden }
   });
@@ -97,8 +87,8 @@ function readTrail(folder: string): TrailRecord[] {
 // What only the real renderer can show: that Obsidian's Chromium reports `long-animation-frame`, that a plugin's busy
 // timer is recorded as a freeze in the status bar and the trail, and what its attribution reads. Chromium drops the
 // script entries of `plugin:<id>` code, so the freeze shows as Not attributed; should a later Chromium name the plugin,
-// this test fails and the setting text and docs need updating. And that a hidden window reports no frames, at most the
-// long task, so its freeze is recorded from that, while a visible window's freeze is recorded once, from its frame.
+// this test fails and the setting text and docs need updating. And that a freeze of a hidden
+// window, which Chromium reports nothing for, is recorded once from the heartbeat, and a visible window's once from its frame.
 describe('Freeze monitor', () => {
   it('should record a plugin timer that blocks the renderer', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     const folder = await prepareLogsFolder();
@@ -155,11 +145,11 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
     }
   });
 
-  it('should record a freeze of a hidden window from its long task where Chromium reports one, and one of a visible window once', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+  it('should record a freeze of a hidden window from the heartbeat, and one of a visible window from its frame, each once', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     const folder = await prepareLogsFolder();
 
     function readRecordsStartedAt(timestamp: number): TrailRecord[] {
-      return readTrail(folder).filter((record) => Math.abs(Date.parse(record.time) - timestamp) < START_TOLERANCE_IN_MILLISECONDS && record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS);
+      return readTrail(folder).filter((record) => Math.abs(Date.parse(record.time) - timestamp) < START_TOLERANCE_IN_MILLISECONDS && record.durationInMilliseconds >= PROBE_FREEZE_IN_MILLISECONDS - HEARTBEAT_INTERVAL_IN_MILLISECONDS);
     }
 
     try {
@@ -175,12 +165,10 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
       });
 
       for (const isHidden of [true, false]) {
-        // It waits after the freeze, so both entry types have come by the time it returns.
-        const { isLongTaskReported, startTimestamp } = await freezeWindow(isHidden);
+        // It waits after the freeze, so whatever records it has done so by the time it returns.
+        const startTimestamp = await freezeWindow(isHidden);
         const records = readRecordsStartedAt(startTimestamp);
-        // Chromium 156 reports nothing for a hidden window, so there is nothing to record.
-        const hiddenEntryTypes = isLongTaskReported ? ['longtask'] : [];
-        expect(records.map((record) => record.entryType)).toEqual(isHidden ? hiddenEntryTypes : ['long-animation-frame']);
+        expect(records.map((record) => record.entryType)).toEqual([isHidden ? 'heartbeat' : 'long-animation-frame']);
         expect(records.every((record) => record.attributions[0]?.source === 'Not attributed')).toBe(true);
       }
     } finally {

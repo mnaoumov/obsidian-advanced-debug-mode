@@ -69,6 +69,8 @@ interface Harness {
 
 interface HarnessOptions {
   readonly createFreezeProfiler?: (host: FreezeProfilerHost) => FreezeProfilerComponent;
+  // `false` is a platform with no Node.js, which runs no heartbeat.
+  readonly hasProcessorTime?: boolean;
   // `default` leaves the trail writer out, so the component builds its own.
   readonly isDefaultTrailWriter?: boolean;
   readonly settings?: Partial<PluginSettings>;
@@ -136,6 +138,8 @@ function createHarness(options: HarnessOptions = {}): Harness {
     addStatusBarItem: (): HTMLElement => statusBarItem,
     app,
     ...(options.createFreezeProfiler && { createFreezeProfiler: options.createFreezeProfiler }),
+    // Always busy, so every late beat is a freeze.
+    getProcessorTimeInMilliseconds: options.hasProcessorTime === false ? null : (): number => performanceNow,
     logsComponent: new LogsComponent({
       app,
       pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
@@ -194,7 +198,7 @@ describe('FreezeMonitorComponent', () => {
 
     component.load();
     expect(observe).toHaveBeenCalledWith({ type: 'long-animation-frame' });
-    expect(component.getObservedEntryTypes()).toEqual([FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask]);
+    expect(component.getObservedEntryTypes()).toEqual([FreezeEntryType.LongAnimationFrame, FreezeEntryType.Heartbeat]);
     expect(statusBarItem.textContent).toBe('Freezes: 0');
     expect(statusBarItem.hasClass('advanced-debug-mode-freeze-status')).toBe(true);
 
@@ -218,31 +222,36 @@ describe('FreezeMonitorComponent', () => {
     expect(component.getTrailFilePath()).toBe('/tmp/freeze-trail.jsonl');
 
     component.unload();
-    expect(disconnect).toHaveBeenCalledTimes(2);
+    expect(disconnect).toHaveBeenCalledOnce();
     expect(statusBarItem.isConnected).toBe(false);
     expect(component.getObservedEntryTypes()).toEqual([]);
   });
 
-  it('should record a long task only when it started while the window was hidden', () => {
-    const { appendedLines, component, emit, observe, setHidden } = createHarness();
+  it('should record a freeze of a hidden window from the heartbeat, and never observe long tasks beside frames', () => {
+    const { appendedLines, component, observe, setHidden } = createHarness();
 
     component.load();
-    expect(observe).toHaveBeenCalledWith({ type: 'longtask' });
+    expect(observe.mock.calls).toEqual([[{ type: 'long-animation-frame' }]]);
 
-    // Started visible: its frame is reported too, also when the window is hidden before the task ends.
     setHidden(true, 1000);
-    emit([{ blockingDuration: 350, duration: 400, scripts: [], startTime: 700 }], FreezeEntryType.LongAnimationFrame);
-    emit([{ duration: 400, startTime: 700 }], FreezeEntryType.LongTask);
-    expect(component.getHistory().map((record) => record.entryType)).toEqual([FreezeEntryType.LongAnimationFrame]);
+    // The window was blocked until it was shown: late by 500 ms past the interval.
+    setHidden(false, 1550);
+    // Late, but under the threshold.
+    setHidden(true, 2000);
+    setHidden(false, 2150);
+    expect(component.getHistory().map((record) => [record.entryType, record.durationInMilliseconds])).toEqual([[FreezeEntryType.Heartbeat, 500]]);
+    expect(JSON.parse(appendedLines[0] ?? '')).toMatchObject({ attributions: [{ source: 'Not attributed' }], durationInMilliseconds: 500, entryType: 'heartbeat' });
+    component.unload();
+  });
 
-    // Started hidden: no frame is reported, also when the window is shown before the task ends.
-    setHidden(false, 2000);
-    emit([{ duration: 100, startTime: 1200 }, { duration: 500, startTime: 1700 }, { duration: 600, startTime: 2100 }], FreezeEntryType.LongTask);
-    expect(component.getHistory().map((record) => [record.entryType, record.durationInMilliseconds])).toEqual([
-      [FreezeEntryType.LongAnimationFrame, 400],
-      [FreezeEntryType.LongTask, 500]
-    ]);
-    expect(JSON.parse(appendedLines[1] ?? '')).toMatchObject({ attributions: [{ source: 'Not attributed' }], durationInMilliseconds: 500, entryType: 'longtask' });
+  it('should run no heartbeat off the desktop app', () => {
+    const { component, setHidden } = createHarness({ hasProcessorTime: false });
+
+    component.load();
+    expect(component.getObservedEntryTypes()).toEqual([FreezeEntryType.LongAnimationFrame]);
+    setHidden(true, 1000);
+    setHidden(false, 1550);
+    expect(component.getHistory()).toEqual([]);
     component.unload();
   });
 
@@ -376,15 +385,14 @@ describe('FreezeMonitorComponent', () => {
       return originalOn(name, callback);
     }));
     component.load();
-    // Once per entry type.
-    expect(observe).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenCalledOnce();
 
     await listeners.get('loadSettings')?.({}, true);
-    expect(observe).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenCalledOnce();
     await listeners.get('loadSettings')?.({}, false);
-    expect(observe).toHaveBeenCalledTimes(4);
+    expect(observe).toHaveBeenCalledTimes(2);
     await listeners.get('saveSettings')?.();
-    expect(observe).toHaveBeenCalledTimes(6);
+    expect(observe).toHaveBeenCalledTimes(3);
     component.unload();
   });
 

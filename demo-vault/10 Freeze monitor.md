@@ -4,7 +4,7 @@ Typing stutters, a click takes a second to land, and the vault feels slow only s
 
 ## What it records
 
-A **freeze** is a frame, or a task where frames are not reported, that kept Obsidian's window busy for at least the **Freeze threshold** (200 ms by default). Obsidian's Chromium reports these as `long-animation-frame` entries; where it does not, and while the window is hidden, the monitor takes `longtask` entries, which give the duration only. For each freeze it keeps:
+A **freeze** is a frame, or a task where frames are not reported, that kept Obsidian's window busy for at least the **Freeze threshold** (200 ms by default). Obsidian's Chromium reports these as `long-animation-frame` entries; where it does not, the monitor takes `longtask` entries, which give the duration only, and while the window is hidden it measures by itself (see below). For each freeze it keeps:
 
 - **Duration**: how long the frame took.
 - **Blocking**: the part of it that blocked input, which is what you feel as a stutter.
@@ -17,13 +17,13 @@ A **freeze** is a frame, or a task where frames are not reported, that kept Obsi
 
 ## While the window is hidden
 
-A hidden window renders no frames, so Chromium reports no `long-animation-frame` for a freeze that starts while Obsidian is minimized or covered by other windows. Older versions still report the busy task, as a `longtask`. So the monitor observes both, and takes a `longtask` only when it started while the window was hidden. No freeze is counted twice: one that starts in a visible window is recorded as its frame, even when the window is hidden before it ends.
+A hidden window renders no frames, so Chromium reports no `long-animation-frame` for a freeze that starts while Obsidian is minimized or covered by other windows. Since Chromium 151 it reports no `longtask` there either, on purpose. So on desktop the monitor measures by itself: while the window is hidden, and only then, a timer fires every 50 ms, and one that fires late means the window was blocked in between.
 
-Such a freeze shows as **Not attributed**, with the duration and the last command, and its line in the trail says `"entryType":"longtask"`. The freeze profiler below works the same in a hidden window.
+Such a freeze shows as **Not attributed**, with the duration and the last command, and its line in the trail says `"entryType":"heartbeat"`. The freeze profiler below works the same in a hidden window, and names the plugin.
 
-> [!WARNING] The newest installers report nothing for a hidden window
->
-> Obsidian installers with Electron 45 (Chromium 156), measured in December 2026, report no `longtask` for a hidden or minimized window. There the history and the trail have no line of the monitor's own for such a freeze, and only the freeze profiler finds it. The installer version is in **Settings -> General**.
+- The duration is a lower bound: the freeze was up to 50 ms longer.
+- A late timer counts only when Obsidian used the processor meanwhile, so a computer that slept is not a freeze. Neither is a wait that uses next to no processor time, such as one for a slow network drive.
+- No freeze is counted twice: one that starts in a visible window is recorded as its frame, even when the window is hidden before it ends.
 
 ## Name the plugin behind freezes
 

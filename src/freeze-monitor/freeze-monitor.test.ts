@@ -8,7 +8,7 @@ import type { FreezeRecord } from './freeze-monitor.ts';
 
 import {
   buildFreezeRecordFromLongAnimationFrame,
-  buildFreezeRecordFromLongTask,
+  buildUnattributedFreezeRecord,
   classifyScriptUrl,
   formatFreezeDuration,
   formatFreezeSource,
@@ -16,8 +16,7 @@ import {
   formatFreezeTrailLine,
   FreezeEntryType,
   FreezeHistory,
-  isValidFreezeThreshold,
-  VisibilityHistory
+  isValidFreezeThreshold
 } from './freeze-monitor.ts';
 
 const TIME_ORIGIN = Date.UTC(2026, 11, 8, 12, 0, 0);
@@ -28,7 +27,7 @@ function getPluginName(pluginId: string): null | string {
 }
 
 function makeRecord(durationInMilliseconds: number): FreezeRecord {
-  return buildFreezeRecordFromLongTask({ duration: durationInMilliseconds, startTime: 0 }, CONTEXT);
+  return buildUnattributedFreezeRecord({ duration: durationInMilliseconds, startTime: 0 }, { ...CONTEXT, entryType: FreezeEntryType.LongTask });
 }
 
 describe('classifyScriptUrl', () => {
@@ -113,7 +112,7 @@ describe('buildFreezeRecordFromLongAnimationFrame', () => {
   });
 });
 
-describe('buildFreezeRecordFromLongTask', () => {
+describe('buildUnattributedFreezeRecord', () => {
   it('should take the duration and count what is over 50 ms as blocking', () => {
     expect(makeRecord(180)).toEqual({
       activity: CONTEXT.activity,
@@ -190,27 +189,6 @@ describe('FreezeHistory', () => {
     history.add(makeRecord(200));
     history.add(makeRecord(300));
     expect(history.getRecords().map((record) => record.durationInMilliseconds)).toEqual([200, 300]);
-  });
-});
-
-describe('VisibilityHistory', () => {
-  it('should give the state at a time, the initial one before any change', () => {
-    const history = new VisibilityHistory(true);
-    history.add(100, false);
-    history.add(200, true);
-    expect(history.isHiddenAt(50)).toBe(true);
-    expect(history.isHiddenAt(100)).toBe(false);
-    expect(history.isHiddenAt(199)).toBe(false);
-    expect(history.isHiddenAt(200)).toBe(true);
-  });
-
-  it('should keep only the latest changes, and take an older time as visible', () => {
-    const history = new VisibilityHistory(true);
-    for (let index = 1; index <= 100; index++) {
-      history.add(index, true);
-    }
-    expect(history.isHiddenAt(0)).toBe(false);
-    expect(history.isHiddenAt(1)).toBe(true);
   });
 });
 

@@ -19,13 +19,16 @@ import { LogSubfolder } from '../diagnostics/logs.ts';
 import { FreezeHistoryModal } from './freeze-history-modal.ts';
 import {
   buildFreezeRecordFromLongAnimationFrame,
-  buildFreezeRecordFromLongTask,
+  buildUnattributedFreezeRecord,
   formatFreezeStatusBarText,
   formatFreezeTrailLine,
   FreezeEntryType,
-  FreezeHistory,
-  VisibilityHistory
+  FreezeHistory
 } from './freeze-monitor.ts';
+import {
+  createProcessorTimeReader,
+  HiddenWindowHeartbeatComponent
+} from './hidden-window-heartbeat-component.ts';
 
 /**
  * Appends the freeze trail lines. Desktop only: mobile has no Node.js `fs`.
@@ -54,6 +57,8 @@ interface FreezeMonitorComponentConstructorParams {
   readonly app: App;
   // Builds the freeze profiler, which runs as a child while the monitor and `shouldProfileFreezes` are on; left out, no profiler.
   readonly createFreezeProfiler?: (host: FreezeProfilerHost) => FreezeProfilerComponent;
+  // The process's own processor time unless a test passes its own; `null` runs no heartbeat, as off the desktop app.
+  readonly getProcessorTimeInMilliseconds?: (() => number) | null;
   readonly logsComponent: LogsComponent;
   // `Date.now()` unless a test passes its own clock.
   readonly now?: () => number;
@@ -81,10 +86,9 @@ const STATUS_BAR_CLASS = 'advanced-debug-mode-freeze-status';
  * Watches the renderer for freezes: frames (`long-animation-frame`) or tasks (`longtask`, where frames are not reported)
  * longer than the threshold. Shows a status bar readout, keeps a history, and on desktop appends each freeze to a trail.
  *
- * A hidden window renders no frames, so Chromium reports a freeze that starts there as a `longtask` only, while one that
- * starts in a visible window gives both entries. So where both types are reported, both are observed, and a `longtask`
- * counts only when it started while the window was hidden, so no freeze is counted twice. Chromium 156 reports nothing
- * for a hidden window, so there only the freeze profiler sees such a freeze.
+ * A hidden window renders no frames, and since Chromium 151 it reports no `longtask` either. So on desktop its freezes
+ * come from a heartbeat that runs only while the window is hidden. A `longtask` is observed only where frames are not
+ * reported: beside them it would count a freeze twice.
  *
  * Chromium names the script behind a frame only for code whose source URL it reports, and it drops the entries of code
  * loaded as `plugin:<id>`, which is every plugin's code. So a freeze is attributed to Obsidian or to a script URL where
@@ -97,6 +101,7 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   private readonly createFreezeProfiler: ((host: FreezeProfilerHost) => FreezeProfilerComponent) | null;
   // Built once and added again on each load, so its records, its window and its notice cooldown outlive a reload.
   private freezeProfiler: FreezeProfilerComponent | null = null;
+  private readonly getProcessorTimeInMilliseconds: (() => number) | null;
   private readonly history = new FreezeHistory(HISTORY_CAPACITY);
   private isTrailFailureLogged = false;
   private readonly logsComponent: LogsComponent;
@@ -114,12 +119,13 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     this.addStatusBarItem = params.addStatusBarItem;
     this.app = params.app;
     this.createFreezeProfiler = params.createFreezeProfiler ?? null;
+    this.getProcessorTimeInMilliseconds = params.getProcessorTimeInMilliseconds === undefined ? createProcessorTimeReader() : params.getProcessorTimeInMilliseconds;
     this.logsComponent = params.logsComponent;
     this.now = params.now ?? ((): number => Date.now());
     this.performanceNow = params.performanceNow ?? ((): number => performance.now());
     this.performanceObserverApi = params.performanceObserverApi ?? getBrowserPerformanceObserverApi();
     this.pluginSettingsComponent = params.pluginSettingsComponent;
-    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- The entries are the main window's, so its visibility decides what is reported.
+    // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- The entries are the main window's, so its visibility decides when the heartbeat runs.
     this.targetDocument = params.targetDocument ?? window.document;
     this.trailWriter = params.trailWriter;
     this.commandActivityTracker = new CommandActivityTracker(this.now);
@@ -173,8 +179,8 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   }
 
   /**
-   * The entry types being observed, none when the monitor is off or the runtime reports neither (iOS). With both,
-   * `longtask` counts only while the window is hidden.
+   * What the freezes come from, none when the monitor is off or the runtime reports neither entry type (iOS). The
+   * heartbeat counts only while the window is hidden.
    *
    * @returns The types.
    */
@@ -273,11 +279,11 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     return this.trailWriter;
   }
 
-  private onEntries(entries: readonly ObservedPerformanceEntry[], entryType: FreezeEntryType, shouldCount: (entry: ObservedPerformanceEntry) => boolean): void {
+  private onEntries(entries: readonly ObservedPerformanceEntry[], entryType: FreezeEntryType): void {
     const thresholdInMilliseconds = this.pluginSettingsComponent.settings.freezeThresholdInMilliseconds;
     const context = { activity: this.getActivity(), timeOrigin: this.now() - this.performanceNow() };
     for (const entry of entries) {
-      if (entry.duration < thresholdInMilliseconds || !shouldCount(entry)) {
+      if (entry.duration < thresholdInMilliseconds) {
         continue;
       }
 
@@ -288,7 +294,7 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
           scripts: entry.scripts ?? [],
           startTime: entry.startTime
         }, context)
-        : buildFreezeRecordFromLongTask(entry, context);
+        : buildUnattributedFreezeRecord(entry, { ...context, entryType });
       this.history.add(record);
       this.appendTrailLine(formatFreezeTrailLine(record, (pluginId) => this.getPluginName(pluginId)));
     }
@@ -307,21 +313,33 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
       return;
     }
 
-    const entryTypes = [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask].filter((type) => api.supportedEntryTypes.includes(type));
-    const visibilityHistory = new VisibilityHistory(this.targetDocument.hidden);
-    this.registerDomEvent(this.targetDocument, 'visibilitychange', () => {
-      visibilityHistory.add(this.performanceNow(), this.targetDocument.hidden);
+    const entryType = [FreezeEntryType.LongAnimationFrame, FreezeEntryType.LongTask].find((type) => api.supportedEntryTypes.includes(type));
+    if (!entryType) {
+      return;
+    }
+
+    const observer = api.create((entries) => {
+      this.onEntries(entries, entryType);
+    });
+    observer.observe({ type: entryType });
+    this.register(() => {
+      observer.disconnect();
     });
 
-    for (const entryType of entryTypes) {
-      const isCoveredByFrames = entryType === FreezeEntryType.LongTask && entryTypes.includes(FreezeEntryType.LongAnimationFrame);
-      const observer = api.create((entries) => {
-        this.onEntries(entries, entryType, (entry) => !isCoveredByFrames || visibilityHistory.isHiddenAt(entry.startTime));
-      });
-      observer.observe({ type: entryType });
-      this.register(() => {
-        observer.disconnect();
-      });
+    const entryTypes = [entryType];
+    // Not beside `longtask`: a Chromium that old reports it for a hidden window too, so a freeze would count twice.
+    if (this.getProcessorTimeInMilliseconds && entryType === FreezeEntryType.LongAnimationFrame) {
+      this.addChild(
+        new HiddenWindowHeartbeatComponent({
+          getProcessorTimeInMilliseconds: this.getProcessorTimeInMilliseconds,
+          onBlocked: (stretch): void => {
+            this.onEntries([stretch], FreezeEntryType.Heartbeat);
+          },
+          performanceNow: this.performanceNow,
+          targetDocument: this.targetDocument
+        })
+      );
+      entryTypes.push(FreezeEntryType.Heartbeat);
     }
 
     this.observedEntryTypes = entryTypes;
