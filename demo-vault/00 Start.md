@@ -29,3 +29,4 @@ This is a plugin for developers: it enriches Obsidian's built-in **debug mode** 
 - [11 CPU profile](<./11 CPU profile.md>)
 - [12 Performance report](<./12 Performance report.md>)
 - [13 Startup bisect](<./13 Startup bisect.md>)
+- [14 Logs](<./14 Logs.md>)

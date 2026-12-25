@@ -2,8 +2,8 @@ import type { App } from 'obsidian';
 
 import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-events-component';
 import { MonkeyAroundComponent } from '@mnaoumov/obsidian-lib/components/monkey-around-component';
-import { Platform } from 'obsidian';
 
+import type { LogsComponent } from '../diagnostics/logs-component.ts';
 import type {
   FreezeProfilerComponent,
   FreezeProfilerHost
@@ -15,7 +15,7 @@ import type {
 } from './freeze-monitor.ts';
 
 import { CommandActivityTracker } from '../diagnostics/command-activity.ts';
-import { getDiagnosticsFolder } from '../diagnostics/diagnostics-folder.ts';
+import { LogSubfolder } from '../diagnostics/logs.ts';
 import { FreezeHistoryModal } from './freeze-history-modal.ts';
 import {
   buildFreezeRecordFromLongAnimationFrame,
@@ -54,6 +54,7 @@ interface FreezeMonitorComponentConstructorParams {
   readonly app: App;
   // Builds the freeze profiler, which runs as a child while the monitor and `shouldProfileFreezes` are on; left out, no profiler.
   readonly createFreezeProfiler?: (host: FreezeProfilerHost) => FreezeProfilerComponent;
+  readonly logsComponent: LogsComponent;
   // `Date.now()` unless a test passes its own clock.
   readonly now?: () => number;
   // `performance.now()` unless a test passes its own clock.
@@ -63,7 +64,7 @@ interface FreezeMonitorComponentConstructorParams {
   readonly pluginSettingsComponent: PluginSettingsComponent;
   // The main window's document unless a test passes its own.
   readonly targetDocument?: Document;
-  // Built from Node.js on desktop when left out; `null` writes no trail.
+  // The one in the logs folder when left out; `null` writes no trail.
   readonly trailWriter?: FreezeTrailWriter | null;
 }
 
@@ -98,6 +99,7 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   private freezeProfiler: FreezeProfilerComponent | null = null;
   private readonly history = new FreezeHistory(HISTORY_CAPACITY);
   private isTrailFailureLogged = false;
+  private readonly logsComponent: LogsComponent;
   private readonly now: () => number;
   private observedEntryTypes: readonly FreezeEntryType[] = [];
   private readonly performanceNow: () => number;
@@ -112,6 +114,7 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     this.addStatusBarItem = params.addStatusBarItem;
     this.app = params.app;
     this.createFreezeProfiler = params.createFreezeProfiler ?? null;
+    this.logsComponent = params.logsComponent;
     this.now = params.now ?? ((): number => Date.now());
     this.performanceNow = params.performanceNow ?? ((): number => performance.now());
     this.performanceObserverApi = params.performanceObserverApi ?? getBrowserPerformanceObserverApi();
@@ -123,12 +126,12 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   }
 
   /**
-   * Appends a line to the freeze trail, when the trail is on.
+   * Appends a line to the freeze trail, while the logs are kept.
    *
    * @param line - The line, with its line break.
    */
   public appendTrailLine(line: string): void {
-    if (!this.pluginSettingsComponent.settings.shouldWriteFreezeTrail) {
+    if (!this.pluginSettingsComponent.settings.shouldKeepLogs) {
       return;
     }
 
@@ -183,8 +186,13 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
     return this.app.plugins.manifests[pluginId]?.name ?? null;
   }
 
+  /**
+   * The freeze trail's path, or `null` where none is written: off the desktop app, or with the logs off.
+   *
+   * @returns The path, or `null`.
+   */
   public getTrailFilePath(): null | string {
-    return this.getTrailWriter()?.getFilePath() ?? null;
+    return this.pluginSettingsComponent.settings.shouldKeepLogs ? this.getTrailWriter()?.getFilePath() ?? null : null;
   }
 
   public override onload(): void {
@@ -243,36 +251,17 @@ export class FreezeMonitorComponent extends MonkeyAroundComponent implements Fre
   }
 
   private createDesktopTrailWriter(): FreezeTrailWriter | null {
-    if (!Platform.isDesktop) {
+    const { logsComponent } = this;
+    const filePath = logsComponent.getFilePath(LogSubfolder.Freezes, FREEZE_TRAIL_FILE_NAME);
+    if (filePath === null) {
       return null;
     }
 
-    // The Node.js built-ins are loaded here, behind the desktop guard, so that no module reaches them through a static import.
-    // They take `require()`, not `import()`: esbuild leaves a dynamic `import()` of an external module native, and the renderer cannot resolve a `node:` URL.
-    /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
-    const fs = require('node:fs') as typeof import('node:fs');
-    const os = require('node:os') as typeof import('node:os');
-    const path = require('node:path') as typeof import('node:path');
-    /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Back on after the desktop-guarded loads. */
-    const { app, pluginSettingsComponent } = this;
-    function getFolder(): string {
-      return getDiagnosticsFolder({
-        configuredFolder: pluginSettingsComponent.settings.memoryDiagnosticsFolder,
-        joinPath: path.join,
-        systemTemporaryFolder: os.tmpdir(),
-        vaultName: app.vault.getName()
-      });
-    }
-    function getFilePath(): string {
-      return path.join(getFolder(), FREEZE_TRAIL_FILE_NAME);
-    }
     return {
       append(line: string): void {
-        fs.mkdirSync(getFolder(), { recursive: true });
-        // Synchronous, like the memory trail: a freeze that ends in a crash still leaves its line on disk.
-        fs.appendFileSync(getFilePath(), line);
+        logsComponent.append(LogSubfolder.Freezes, FREEZE_TRAIL_FILE_NAME, line);
       },
-      getFilePath
+      getFilePath: (): string => filePath
     };
   }
 

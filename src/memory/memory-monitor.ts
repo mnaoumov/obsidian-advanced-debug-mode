@@ -7,7 +7,7 @@ const BYTES_IN_GIGABYTE = BYTES_IN_MEGABYTE * BYTES_IN_KILOBYTE;
 const PERCENT = 100;
 
 /**
- * The memory trail's file name in the diagnostics folder. The stall watchdog appends to it too.
+ * The memory trail's file name in the logs folder. The stall watchdog appends to it too.
  */
 export const MEMORY_TRAIL_FILE_NAME = 'memory-trail.jsonl';
 

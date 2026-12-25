@@ -33,7 +33,9 @@ On desktop, while the monitor is on, **Name the plugin behind freezes** (on by d
 - **To Obsidian**, or to **Other scripts**, when no plugin's code is on the stack.
 - **To garbage collection**, which runs off any stack. Its time is charged to whoever led the same freeze, and shown apart: `Vault Caretaker 7.4 s, 82% (garbage collection 1.2 s)`. A freeze of garbage collection alone shows as **Garbage collection**.
 
-For each culprit you get the stack it spent the most time in, with function names: that is the "why". Many short freezes count together over the last 60 seconds. Once one culprit has blocked the window for **Notice after blocked seconds** (10 by default) of them, a notice names it, such as `4:25:10 PM: Vault Caretaker blocked the window for 38 of the last 60 s.`, with a **Details** button and a **Copy report** button for a bug report. The notice stays until you close it, and never disables anything.
+For each culprit you get the stack it spent the most time in, with function names: that is the "why". Many short freezes count together over the last 60 seconds. Once one culprit has blocked the window for **Notice after blocked seconds** (10 by default) of them, a notice names it, such as `4:25:10 PM: Vault Caretaker blocked the window for 38 of the last 60 s.`, with a **Details** button, an **Open report** button and a **Copy report** button for a bug report. The notice stays until you close it, and never disables anything.
+
+The report is a readable `freeze-report-<time>.md` in the `reports` subfolder of the logs folder ([14 Logs](<./14 Logs.md>)): one file per notice, saved when the notice shows and rewritten as culprits are added to it. So a freeze you did not see happen can still be read, and sent, later. While **Keep logs** is off no report is saved, and the notice has no **Open report** button.
 
 There is only ever one such notice, so a vault left alone does not collect a stack of them. While it is open, each later culprit is added to it: the latest first, a line per culprit with the time and the latest measurement, and how many times it was named when that is more than once. It shows the latest five culprits and counts the rest. The same culprit is named again only after **Notice cooldown** (10 minutes by default), whether the notice is still open or you have closed it.
 
@@ -57,10 +59,10 @@ Some freezes never end: the window stays white or frozen until Obsidian is resta
 
 **Capture stalls** (off by default, desktop only) can. A small watchdog runs in Obsidian's main process, which stays responsive while the window is frozen, and the window sends it a heartbeat every second. When no heartbeat has come for the **Stall threshold** (30 seconds by default), the watchdog pauses the window's JavaScript for an instant through the debugger, records the call stack that was running, and lets it go on. It does so again every threshold while the freeze lasts, so a stack that never changes shows as such: the same function looping, not a series of slow steps.
 
-Each capture is written to `stall-<time>.json` in the **Diagnostics folder**, with every frame of the stack and the plugin it belongs to, and a line goes to `memory-trail.jsonl` beside the memory samples:
+Each capture is written to `stall-<time>.json` in the `freezes` subfolder of the logs folder ([14 Logs](<./14 Logs.md>)), with every frame of the stack and the plugin it belongs to, and a line goes to `memory-trail.jsonl` in its `memory` subfolder, beside the memory samples:
 
 ```json
-{"time":"2026-12-21T08:25:41.012Z","event":"stall: renderer blocked 30 s, capture 1, running plugin vault-caretaker at scanVault (plugin:vault-caretaker:120:9)","entryType":"stall","culprit":{"kind":"plugin","pluginId":"vault-caretaker"},"stallFile":"stall-2026-12-21T08-25-41.010Z.json"}
+{"time":"2026-12-21T08:25:41.012Z","event":"stall: renderer blocked 30 s, capture 1, running plugin vault-caretaker at scanVault (plugin:vault-caretaker:120:9)","entryType":"stall","culprit":{"kind":"plugin","pluginId":"vault-caretaker"},"stallFile":"freezes/stall-2026-12-21T08-25-41.010Z.json"}
 ```
 
 The plugin named is the innermost one on the stack, so a plugin that only wraps another plugin's function is not named for it. When the window comes back, a `stall ended` line says how long it was blocked. A stall that ends in a crash still leaves its captures on disk, written by the main process.
@@ -87,7 +89,7 @@ await require('/demoSetup.ts').changeSettings(app, { shouldCaptureStalls: false,
 
 ### Health file
 
-While **Capture stalls** is on, the same watchdog keeps `health.json` in the **Diagnostics folder** (`obsidian-advanced-debug-mode/<vault name>/health.json` under the system temp folder, unless you set another folder), for a script outside Obsidian that restarts it when it hangs. The main process writes it, every 5 seconds and at once when the window freezes or comes back, so it keeps moving while the window is frozen:
+While **Capture stalls** is on, the same watchdog keeps `health.json` in the logs folder (`obsidian-advanced-debug-mode/<vault name>-<vault id>/health.json` under the system temp folder; **Open logs folder** shows it), whether or not **Keep logs** is on, for a script outside Obsidian that restarts it when it hangs. The main process writes it, every 5 seconds and at once when the window freezes or comes back, so it keeps moving while the window is frozen:
 
 ```json
 {
@@ -97,7 +99,7 @@ While **Capture stalls** is on, the same watchdog keeps `health.json` in the **D
   "lastHeartbeat": "2026-12-22T08:25:11.000Z",
   "stuckThresholdInMilliseconds": 30000,
   "pausedInDebugger": false,
-  "stallFile": "stall-2026-12-22T08-25-41.010Z.json",
+  "stallFile": "freezes/stall-2026-12-22T08-25-41.010Z.json",
   "heap": {
     "heapLimitBytes": 4345298944,
     "time": "2026-12-22T08:25:11.000Z",
@@ -115,7 +117,7 @@ While **Capture stalls** is on, the same watchdog keeps `health.json` in the **D
 | `heartbeatAgeInMilliseconds`, `lastHeartbeat` | How long ago the last heartbeat came, and when. The window sends one every second. |
 | `stuckThresholdInMilliseconds` | The threshold `stuck` is judged by. |
 | `pausedInDebugger` | `true` while the window is paused on a breakpoint. `stuck` stays `false` then. |
-| `stallFile` | The newest `stall-<time>.json` of the current freeze, in the same folder, with the call stack that was running, or `null`. |
+| `stallFile` | The newest `freezes/stall-<time>.json` of the current freeze, relative to the logs folder, with the call stack that was running, or `null`. Always `null` while **Keep logs** is off. |
 | `heap` | The heap at the last heartbeat: `time`, `usedHeapBytes`, `totalHeapBytes`, `heapLimitBytes` and `usedPercent`, or `null` before the first one. |
 
 The file is removed when the switch goes off, the plugin unloads or the window reloads. For a script that acts on it:
@@ -128,7 +130,7 @@ The file is removed when the switch goes off, the plugin unloads or the window r
 - **The status bar** reads `Freezes: <count>, longest <duration>`. Click it for the history.
 - **The `Show freeze history` command** opens the same history: the latest 100 freezes, newest first.
 - **The `Show which plugins blocked the window` command** opens what the freeze profiler found (desktop only).
-- **On desktop, a trail.** Each freeze is appended to `freeze-trail.jsonl`, one JSON object per line, in the same **Diagnostics folder** the memory trail uses ([08 Memory troubleshooting](<./08 Memory troubleshooting.md>)). A line reads like:
+- **On desktop, a trail.** Each freeze is appended to `freeze-trail.jsonl`, one JSON object per line, in the `freezes` subfolder of the logs folder ([14 Logs](<./14 Logs.md>)). A line reads like:
 
   ```json
   {"time":"2026-12-08T12:00:00.000Z","durationInMilliseconds":412.3,"blockingDurationInMilliseconds":362.3,"entryType":"long-animation-frame","activity":"command editor:toggle-bold 0s ago","attributions":[{"source":"Not attributed","durationInMilliseconds":412.3,"invoker":""}]}

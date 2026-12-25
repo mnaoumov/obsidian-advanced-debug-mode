@@ -28,6 +28,7 @@ import {
 
 import type { StartupHistoryWriter } from './plugin-load-times-component.ts';
 
+import { LogsComponent } from '../diagnostics/logs-component.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { PluginLoadTimesComponent } from './plugin-load-times-component.ts';
 import { PluginLoadTimes } from './plugin-load-times.ts';
@@ -58,6 +59,7 @@ interface CreateContextOptions {
   readonly shouldUseDefaultClock?: boolean;
   readonly startupCpuProfilePath?: Promise<null | string>;
   readonly stat?: (path: string) => Promise<null | TestStat>;
+  readonly systemTemporaryFolder?: string;
 }
 
 interface RecordingWriter extends StartupHistoryWriter {
@@ -71,6 +73,7 @@ interface TestStat {
 async function createContext(options: CreateContextOptions = {}): Promise<Context> {
   const layoutReadyCallbacks: (() => void)[] = [];
   const app = {
+    appId: 'vault-id',
     plugins: {
       enabledPlugins: new Set(['alpha', 'beta', 'early', OWN_ID]),
       manifests: {
@@ -110,6 +113,12 @@ async function createContext(options: CreateContextOptions = {}): Promise<Contex
   const component = new PluginLoadTimesComponent({
     app: castTo<App>(app),
     ...(('historyWriter' in options) && { historyWriter: options.historyWriter }),
+    logsComponent: new LogsComponent({
+      app: castTo<App>(app),
+      pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
+      pluginSettingsComponent,
+      systemTemporaryFolder: options.systemTemporaryFolder ?? tmpdir()
+    }),
     ...(!options.shouldUseDefaultClock && { now: (): number => LAYOUT_READY_MS }),
     pluginId: OWN_ID,
     pluginLoadTimes,
@@ -262,19 +271,18 @@ describe('PluginLoadTimesComponent', () => {
     consoleError.mockRestore();
   });
 
-  it('should append to the history file in the diagnostics folder on desktop', async () => {
+  it('should append to the history file in the logs folder on desktop', async () => {
     Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: true });
     const folder = mkdtempSync(join(tmpdir(), 'plugin-load-times-'));
     try {
-      const diagnosticsFolder = join(folder, 'nested');
-      const first = await createContext({ settings: { memoryDiagnosticsFolder: diagnosticsFolder, shouldMeasurePluginLoadTimes: true } });
+      const first = await createContext({ settings: { shouldMeasurePluginLoadTimes: true }, systemTemporaryFolder: folder });
       recordStartup(first.pluginLoadTimes);
       expect(first.component.getPluginLoadTimeStatistics()).toEqual([]);
       await first.runLayoutReady();
-      const second = await createContext({ settings: { memoryDiagnosticsFolder: diagnosticsFolder, shouldMeasurePluginLoadTimes: true } });
+      const second = await createContext({ settings: { shouldMeasurePluginLoadTimes: true }, systemTemporaryFolder: folder });
       await second.runLayoutReady();
 
-      const filePath = join(diagnosticsFolder, 'startup-history.jsonl');
+      const filePath = join(folder, 'obsidian-advanced-debug-mode', 'Test vault-vault-id', 'startup', 'startup-history.jsonl');
       expect(first.component.getHistoryFilePath()).toBe(filePath);
       const lines = readFileSync(filePath, 'utf-8').split('\n');
       expect(lines).toHaveLength(3);
@@ -285,6 +293,14 @@ describe('PluginLoadTimesComponent', () => {
     } finally {
       rmSync(folder, { force: true, recursive: true });
     }
+  });
+
+  it('should write no history while the logs are off, and still report the startup', async () => {
+    const writer = createWriter();
+    const { component, runLayoutReady } = await createContext({ historyWriter: writer, settings: { shouldKeepLogs: false, shouldMeasurePluginLoadTimes: true } });
+    await runLayoutReady();
+    expect(writer.lines).toEqual([]);
+    expect(component.getLatestStartupReport()).not.toBeNull();
   });
 
   it('should write no history on mobile', async () => {

@@ -76,7 +76,7 @@ More: [Plugin load times](https://mnaoumov.dev/obsidian-advanced-debug-mode/guid
 
 - [Documentation](https://mnaoumov.dev/obsidian-advanced-debug-mode/): the demo vault as a website, one guide per feature.
 - [Settings](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/settings/): every setting, by the key it is stored under.
-- [Health file](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/freeze-monitor/#health-file): `obsidian-advanced-debug-mode/<vault name>/health.json` under the system temp folder, which tells a script outside Obsidian whether the window is stuck, and every field in it.
+- [Health file](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/freeze-monitor/#health-file): `obsidian-advanced-debug-mode/<vault name>-<vault id>/health.json` under the system temp folder, which tells a script outside Obsidian whether the window is stuck, and every field in it.
 - [Debug mode](https://mnaoumov.dev/obsidian-advanced-debug-mode/guides/debug-mode/): Obsidian's own debug mode, toggled from a command.
 - [Debugging](https://mnaoumov.dev/obsidian-lib/guides/debugging/): debug messages for this plugin (id: `advanced-debug-mode`) are hidden by default. Turning them on is what this plugin does, and before it loads, `window.DEBUG.enable('advanced-debug-mode')` in the console does the same.
 - [Changelog](https://github.com/mnaoumov/obsidian-advanced-debug-mode/blob/HEAD/CHANGELOG.md)

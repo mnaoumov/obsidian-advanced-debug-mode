@@ -13,10 +13,11 @@
 // - takes the renderer's heartbeat, an `ipc-message` on `heartbeatChannel`, sent every second with a heap sample;
 // - when none came for `thresholdInMilliseconds`, sends `Debugger.pause` over `webContents.debugger`, which V8 serves by
 //   interrupt while JavaScript runs, records the call frames from `Debugger.paused`, and sends `Debugger.resume`;
-// - writes `stall-<time>.json` to the diagnostics folder and a line to the memory trail, and does so again every
+// - writes `stall-<time>.json` to the freezes subfolder of the logs folder and a line to the memory trail, and does so again every
 //   threshold while the stall lasts, so a stack that never changes shows as such;
 // - writes a `stall ended` line when the heartbeat comes back after a capture;
-// - keeps `health.json` in the diagnostics folder for a watchdog outside Obsidian: rewritten every 5 s, and at once when
+// - captures nothing while the logs are off (`shouldKeepLogs`), because a capture is nothing but its files;
+// - keeps `health.json` in the logs folder, whether the logs are kept or not, for a watchdog outside Obsidian: rewritten every 5 s, and at once when
 //   the renderer turns stuck, is captured or comes back. It is written here, so it keeps moving while the renderer is
 //   blocked, and it is removed when the watchdog stops, so a file with an old `time` means the main process is gone too;
 // - stops on `dispose()`, and by itself when the page navigates (a reload) or the renderer goes away.
@@ -43,14 +44,17 @@ export interface StallWatchdogHandle {
  * returns it; `@electron/remote` hands the main process the real object.
  */
 export interface StallWatchdogOptions {
-  readonly diagnosticsFolder: string;
   readonly healthFileName: string;
   readonly heartbeatChannel: string;
+  readonly logsFolder: string;
+  readonly memorySubfolder: string;
   readonly memoryTrailFileName: string;
   // This plugin's id: its own frames (wrappers on most stacks) are named only when no other plugin's frame is there.
   readonly ownPluginId: string;
   // How long `Debugger.pause` may take before the capture is written without frames.
   readonly pauseTimeoutInMilliseconds: number;
+  readonly shouldKeepLogs: boolean;
+  readonly stallSubfolder: string;
   readonly thresholdInMilliseconds: number;
   readonly webContents: unknown;
 }
@@ -88,7 +92,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
   let stallFile = null;
   let lastHealthAt = 0;
   let isReportedStuck = false;
-  const healthPath = path.join(options.diagnosticsFolder, options.healthFileName);
+  const healthPath = path.join(options.logsFolder, options.healthFileName);
   // The protocol's call frames name their script by id; 'url' on a frame is deprecated and empty in Electron 43 (measured).
   // 'Debugger.enable' reports every script parsed so far, and each later one, as 'Debugger.scriptParsed'.
   const scriptUrls = new Map();
@@ -154,10 +158,11 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
     }
   }
 
-  function write(fileName, content, isAppend) {
+  function write(subfolder, fileName, content, isAppend) {
     try {
-      fs.mkdirSync(options.diagnosticsFolder, { recursive: true });
-      const filePath = path.join(options.diagnosticsFolder, fileName);
+      const folder = path.join(options.logsFolder, subfolder);
+      fs.mkdirSync(folder, { recursive: true });
+      const filePath = path.join(folder, fileName);
       if (isAppend) {
         fs.appendFileSync(filePath, content);
       } else {
@@ -188,7 +193,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
       heap
     };
     try {
-      fs.mkdirSync(options.diagnosticsFolder, { recursive: true });
+      fs.mkdirSync(options.logsFolder, { recursive: true });
       // Renamed into place, so a reader never sees half a file.
       fs.writeFileSync(healthPath + '.tmp', JSON.stringify(health, null, 2) + '\n');
       fs.renameSync(healthPath + '.tmp', healthPath);
@@ -206,7 +211,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
   }
 
   function appendTrailLine(record) {
-    write(options.memoryTrailFileName, JSON.stringify(record) + '\n', true);
+    write(options.memorySubfolder, options.memoryTrailFileName, JSON.stringify(record) + '\n', true);
   }
 
   function finishCapture(callFrames, error) {
@@ -241,16 +246,17 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
       error: error || null,
       frames
     };
-    write(fileName, JSON.stringify(record, null, 2) + '\n', false);
+    write(options.stallSubfolder, fileName, JSON.stringify(record, null, 2) + '\n', false);
+    // Relative to the logs folder, where health.json is.
+    stallFile = options.stallSubfolder + '/' + fileName;
     appendTrailLine({
       time: record.time,
       event: 'stall: renderer blocked ' + String(Math.round(record.stalledForInMilliseconds / 1000)) + ' s, capture ' + String(captureCount)
         + ', ' + (error ? 'no stack: ' + error : 'running ' + formatSource(culprit) + (frames[0] ? ' at ' + formatFrame(frames[0]) : '')),
       entryType: 'stall',
       culprit,
-      stallFile: fileName
+      stallFile
     });
-    stallFile = fileName;
     writeHealth();
   }
 
@@ -279,7 +285,7 @@ export const STALL_WATCHDOG_SOURCE = String.raw`(function installStallWatchdog(o
     if (time - lastHealthAt >= HEALTH_INTERVAL_IN_MILLISECONDS || isStuck(time) !== isReportedStuck) {
       writeHealth();
     }
-    if (pending || isPausedByOther) {
+    if (pending || isPausedByOther || !options.shouldKeepLogs) {
       return;
     }
     if (time - lastBeatAt < threshold) {

@@ -9,7 +9,10 @@ import {
 } from '@mnaoumov/typescript-lib/async';
 
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
-import type { AllocationCulprit } from './allocation-profile.ts';
+import type {
+  AllocationCulprit,
+  SamplingHeapProfile
+} from './allocation-profile.ts';
 import type { HeapProfilerClient } from './heap-profiler-client.ts';
 import type {
   MemorySample,
@@ -17,6 +20,7 @@ import type {
 } from './memory-monitor.ts';
 
 import { CommandActivityTracker } from '../diagnostics/command-activity.ts';
+import { appendToTrail } from '../diagnostics/logs.ts';
 import {
   appendAllocationCulpritNoticeText,
   appendAllocationSummary,
@@ -25,7 +29,6 @@ import {
   summarizeAllocationsBySource
 } from './allocation-profile.ts';
 import {
-  BYTES_IN_MEGABYTE,
   createEmptyVaultEventCounts,
   formatBytes,
   formatStatusBarText,
@@ -52,11 +55,12 @@ export interface MemoryMonitorSessionState {
 interface DesktopMemoryMonitorComponentConstructorParams {
   readonly addStatusBarItem: () => HTMLElement;
   readonly app: App;
-  readonly defaultDiagnosticsFolder: string;
   readonly fs: NodeFs;
   readonly getResidentSetSizeInBytes: () => number;
   // `null` where the sampling heap profiler cannot be reached.
   readonly heapProfilerClient: HeapProfilerClient | null;
+  // The memory subfolder of the logs folder.
+  readonly logsFolder: string;
   readonly now: () => number;
   readonly onStatusBarClick: () => void;
   readonly path: NodePath;
@@ -88,12 +92,13 @@ const STATUS_BAR_CLASS = 'advanced-debug-mode-memory-status';
 const AUTOMATIC_PROFILE_INTERVAL_IN_MILLISECONDS = 300_000;
 // How many sources the trail line names.
 const ALLOCATION_SUMMARY_SOURCE_COUNT = 8;
+// What the commands pass as the reason, and the file name of what they write ends with.
+const MANUAL_REASON = 'manual';
 
 export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readonly addStatusBarItem: () => HTMLElement;
   private readonly app: App;
   private readonly commandActivityTracker: CommandActivityTracker;
-  private readonly defaultDiagnosticsFolder: string;
   private readonly fs: NodeFs;
   private readonly getResidentSetSizeInBytes: () => number;
   private readonly heapProfilerClient: HeapProfilerClient | null;
@@ -103,6 +108,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private isWritingAllocationProfile = false;
   private lastAutomaticProfileAt: null | number = null;
   private lastLevel = MemoryLevel.Normal;
+  private readonly logsFolder: string;
   private readonly now: () => number;
   private readonly onStatusBarClick: () => void;
   private readonly path: NodePath;
@@ -119,10 +125,10 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     super();
     this.addStatusBarItem = params.addStatusBarItem;
     this.app = params.app;
-    this.defaultDiagnosticsFolder = params.defaultDiagnosticsFolder;
     this.fs = params.fs;
     this.getResidentSetSizeInBytes = params.getResidentSetSizeInBytes;
     this.heapProfilerClient = params.heapProfilerClient;
+    this.logsFolder = params.logsFolder;
     this.now = params.now;
     this.onStatusBarClick = params.onStatusBarClick;
     this.path = params.path;
@@ -151,8 +157,13 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     return this.history.getSamples();
   }
 
-  public getTrailFilePath(): string {
-    return this.path.join(this.getDiagnosticsFolder(), MEMORY_TRAIL_FILE_NAME);
+  /**
+   * The memory trail's path, or `null` while the logs are off.
+   *
+   * @returns The path, or `null`.
+   */
+  public getTrailFilePath(): null | string {
+    return this.pluginSettingsComponent.settings.shouldKeepLogs ? this.path.join(this.logsFolder, MEMORY_TRAIL_FILE_NAME) : null;
   }
 
   public isAllocationSamplingActive(): boolean {
@@ -201,7 +212,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   }
 
   public async takeHeapSnapshot(reason: string): Promise<null | string> {
-    const folder = this.getDiagnosticsFolder();
+    const folder = this.logsFolder;
     const usedHeapBytes = this.v8.getHeapStatistics().used_heap_size;
     let freeBytes: number;
     try {
@@ -246,8 +257,8 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   }
 
   /**
-   * Writes what the sampler recorded since it started, or since the last profile, as a `.heapprofile` in the diagnostics
-   * folder, puts the allocated bytes per source in the trail, and starts the next window.
+   * Writes what the sampler recorded since it started, or since the last profile, as a `.heapprofile` in the logs folder,
+   * puts the allocated bytes per source in the trail, and starts the next window.
    */
   public async writeAllocationProfile(reason: string): Promise<null | string> {
     // The automatic callers check that the sampler runs, so this is reached only from the command.
@@ -268,17 +279,16 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       this.isSamplingAllocations = false;
       this.startAllocationSampling();
 
-      const folder = this.getDiagnosticsFolder();
-      const filePath = this.path.join(folder, getAllocationProfileFileName(this.now(), reason));
-      this.fs.mkdirSync(folder, { recursive: true });
-      this.fs.writeFileSync(filePath, JSON.stringify(profile));
+      const filePath = this.saveAllocationProfile(profile, reason);
       const totals = summarizeAllocationsBySource(profile);
       const summary = formatAllocationSummary(totals, formatBytes, ALLOCATION_SUMMARY_SOURCE_COUNT);
-      this.appendTrail(this.readSample(), `allocations ${filePath}: ${summary}`);
-      console.warn(`Allocations by source, written to ${filePath}`, totals.map((total) => ({ allocated: formatBytes(total.bytes), source: total.source })));
-      if (reason === 'manual') {
+      if (filePath !== null) {
+        this.appendTrail(this.readSample(), `allocations ${filePath}: ${summary}`);
+      }
+      console.warn(`Allocations by source, ${filePath === null ? 'not saved because the logs are off' : `written to ${filePath}`}`, totals.map((total) => ({ allocated: formatBytes(total.bytes), source: total.source })));
+      if (reason === MANUAL_REASON) {
         this.pluginNoticeComponent.showNotice(createFragment((f) => {
-          f.appendText(`Allocation profile written to ${filePath}. Allocated by: `);
+          f.appendText(`Allocation profile written to ${String(filePath)}. Allocated by: `);
           appendAllocationSummary(f, { formatBytes, getPluginName: (pluginId) => this.getPluginName(pluginId), limit: ALLOCATION_SUMMARY_SOURCE_COUNT, totals });
           f.appendText('.');
         }));
@@ -300,20 +310,19 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
 
   private appendTrail(sample: MemorySample, $event?: string): void {
     const settings = this.pluginSettingsComponent.settings;
-    if (!settings.shouldMonitorMemory || !settings.shouldWriteMemoryTrail) {
+    const trailFilePath = this.getTrailFilePath();
+    if (!settings.shouldMonitorMemory || trailFilePath === null) {
       return;
     }
 
-    const trailFilePath = this.getTrailFilePath();
     try {
-      this.fs.mkdirSync(this.getDiagnosticsFolder(), { recursive: true });
-      const size = this.fs.statSync(trailFilePath, { throwIfNoEntry: false })?.size ?? 0;
-      if (size > settings.memoryTrailMaxSizeInMegabytes * BYTES_IN_MEGABYTE) {
-        this.fs.renameSync(trailFilePath, `${trailFilePath}.1`);
-      }
-
-      // Synchronous on purpose: a renderer that dies right after this line still leaves it on disk.
-      this.fs.appendFileSync(trailFilePath, formatTrailLine(sample, $event));
+      this.fs.mkdirSync(this.logsFolder, { recursive: true });
+      appendToTrail({
+        filePath: trailFilePath,
+        fs: this.fs,
+        line: formatTrailLine(sample, $event),
+        maxSizeInMegabytes: settings.trailMaxSizeInMegabytes
+      });
     } catch (error) {
       if (!this.isTrailFailureLogged) {
         this.isTrailFailureLogged = true;
@@ -330,10 +339,6 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       appendCodeBlock(f, name);
       f.appendText('. Turn it back on in Settings -> Community plugins.');
     }));
-  }
-
-  private getDiagnosticsFolder(): string {
-    return this.pluginSettingsComponent.settings.memoryDiagnosticsFolder.trim() || this.defaultDiagnosticsFolder;
   }
 
   private getPluginName(pluginId: string): null | string {
@@ -383,7 +388,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private onCritical(sample: MemorySample): void {
     this.logSuspects(sample, MemoryLevel.Critical);
     const settings = this.pluginSettingsComponent.settings;
-    const shouldWriteSnapshot = settings.shouldWriteHeapSnapshotOnCritical && !this.sessionState.hasWrittenCriticalSnapshot;
+    const shouldWriteSnapshot = settings.shouldKeepLogs && settings.shouldWriteHeapSnapshotOnCritical && !this.sessionState.hasWrittenCriticalSnapshot;
     this.pluginNoticeComponent.showNotice(
       `Heap at ${getHeapUsageInPercent(sample).toFixed(0)}% of its limit (${formatBytes(sample.usedHeapBytes)}): Obsidian may crash.${shouldWriteSnapshot ? ' Writing a heap snapshot.' : ''} Details in the console.${this.getSamplerHint()}`
     );
@@ -458,6 +463,18 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     }
 
     return sample;
+  }
+
+  // One the user asked for is saved whether the logs are kept or not.
+  private saveAllocationProfile(profile: SamplingHeapProfile, reason: string): null | string {
+    if (reason !== MANUAL_REASON && !this.pluginSettingsComponent.settings.shouldKeepLogs) {
+      return null;
+    }
+
+    const filePath = this.path.join(this.logsFolder, getAllocationProfileFileName(this.now(), reason));
+    this.fs.mkdirSync(this.logsFolder, { recursive: true });
+    this.fs.writeFileSync(filePath, JSON.stringify(profile));
+    return filePath;
   }
 
   private showAllocationCulpritNotice(culprit: AllocationCulprit, windowInMilliseconds: number): void {

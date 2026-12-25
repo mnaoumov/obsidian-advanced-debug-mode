@@ -118,18 +118,21 @@ describe('STALL_WATCHDOG_SOURCE', () => {
   let webContents: FakeWebContents;
   let handle: StallWatchdogHandle;
 
-  function install(): void {
+  function install(shouldKeepLogs = true): void {
     const installStallWatchdog = new Script(STALL_WATCHDOG_SOURCE).runInThisContext() as (options: Record<string, unknown> & StallWatchdogOptions) => StallWatchdogHandle;
     handle = installStallWatchdog({
-      diagnosticsFolder: folder,
       fs: { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync },
       healthFileName: HEALTH_FILE_NAME,
       heartbeatChannel: HEARTBEAT_CHANNEL,
+      logsFolder: folder,
+      memorySubfolder: 'memory',
       memoryTrailFileName: TRAIL_FILE_NAME,
       now: () => Date.now(),
       ownPluginId: 'advanced-debug-mode',
       path,
       pauseTimeoutInMilliseconds: PAUSE_TIMEOUT_IN_MILLISECONDS,
+      shouldKeepLogs,
+      stallSubfolder: 'freezes',
       thresholdInMilliseconds: THRESHOLD_IN_MILLISECONDS,
       timers: { clearInterval, clearTimeout, setInterval, setTimeout },
       webContents
@@ -141,11 +144,12 @@ describe('STALL_WATCHDOG_SOURCE', () => {
   }
 
   function readTrail(): StallRecord[] {
-    return readFileSync(path.join(folder, TRAIL_FILE_NAME), 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as StallRecord);
+    return readFileSync(path.join(folder, 'memory', TRAIL_FILE_NAME), 'utf-8').trim().split('\n').map((line) => JSON.parse(line) as StallRecord);
   }
 
   function readStallFiles(): StallRecord[] {
-    return readdirSync(folder).filter((name) => name.startsWith('stall-')).sort().map((name) => JSON.parse(readFileSync(path.join(folder, name), 'utf-8')) as StallRecord);
+    const stallFolder = path.join(folder, 'freezes');
+    return readdirSync(stallFolder).sort().map((name) => JSON.parse(readFileSync(path.join(stallFolder, name), 'utf-8')) as StallRecord);
   }
 
   function servePause(callFrames: FakeCallFrame[]): void {
@@ -199,12 +203,23 @@ describe('STALL_WATCHDOG_SOURCE', () => {
     const trail = readTrail();
     expect(trail).toHaveLength(2);
     expect(trail[0]?.event).toBe('stall: renderer blocked 30 s, capture 1, running plugin busy-plugin at spin (app://obsidian.md/_plugin/abc/my%20plugin?id=busy-plugin:10:5)');
-    expect(trail[0]?.stallFile).toBe('stall-2026-12-21T10-00-30.000Z.json');
+    expect(trail[0]?.stallFile).toBe('freezes/stall-2026-12-21T10-00-30.000Z.json');
 
     webContents.beat();
     const ended = readTrail()[2];
     expect(ended?.entryType).toBe('stall-ended');
     expect(ended?.event).toBe('stall ended: renderer blocked 60 s, 2 capture(s)');
+  });
+
+  it('should capture nothing while the logs are off, and still keep the health file', async () => {
+    handle.dispose();
+    install(false);
+    await vi.advanceTimersByTimeAsync(THRESHOLD_IN_MILLISECONDS);
+
+    expect(webContents.debugger.commands).toEqual([]);
+    expect(readHealth().stuck).toBe(true);
+    webContents.beat();
+    expect(readdirSync(folder)).toEqual([HEALTH_FILE_NAME]);
   });
 
   it('should name a frame\'s script from the scriptParsed events when the frame carries no URL', async () => {
@@ -320,7 +335,7 @@ describe('STALL_WATCHDOG_SOURCE', () => {
     expect(readHealth()).toMatchObject({ heartbeatAgeInMilliseconds: THRESHOLD_IN_MILLISECONDS, stallFile: null, stuck: true });
 
     servePause(PROBE_FRAMES);
-    expect(readHealth()).toMatchObject({ heap: HEAP_SAMPLE, stallFile: 'stall-2026-12-21T10-00-30.000Z.json', stuck: true });
+    expect(readHealth()).toMatchObject({ heap: HEAP_SAMPLE, stallFile: 'freezes/stall-2026-12-21T10-00-30.000Z.json', stuck: true });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(readHealth()).toMatchObject({ heartbeatAgeInMilliseconds: THRESHOLD_IN_MILLISECONDS + 10_000, stuck: true, time: '2026-12-21T10:00:40.000Z' });
 

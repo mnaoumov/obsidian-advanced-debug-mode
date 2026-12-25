@@ -244,7 +244,7 @@ describe('buildPerformanceReport', () => {
   it('should say a startup CPU profile exists without its path', () => {
     const report = buildPerformanceReport(createParams({ startup: createStartup([], [], 'C:/Temp/Secret/startup-cpu-profile.cpuprofile') }));
 
-    expect(report).toContain('- A CPU profile of this startup was saved in the diagnostics folder.\n');
+    expect(report).toContain('- A CPU profile of this startup was saved in the logs folder.\n');
     expect(report).not.toContain('Secret');
   });
 

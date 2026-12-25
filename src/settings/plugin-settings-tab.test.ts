@@ -43,6 +43,7 @@ import {
 
 import type { DebugMode } from '../debug-controls/debug-mode.ts';
 import type { EmulateMobileMode } from '../debug-controls/emulate-mobile-mode.ts';
+import type { LogsComponent } from '../diagnostics/logs-component.ts';
 
 import { PluginDebugMessages } from '../plugin-debug-messages/plugin-debug-messages.ts';
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
@@ -60,10 +61,12 @@ interface CreatePluginSettingsTabOverrides {
   readonly debugControllerOverrides?: Partial<DebugController>;
   readonly debugModeOverrides?: Partial<DebugMode>;
   readonly emulateMobileModeOverrides?: Partial<EmulateMobileMode>;
+  readonly logsFolder?: null | string;
   readonly pluginManifests?: Record<string, PluginManifest>;
 }
 
 interface CreatePluginSettingsTabResult {
+  readonly logsComponent: MockLogsComponent;
   readonly openPluginDebugMessagesView: Mock<() => Promise<void>>;
   readonly pluginNoticeComponent: PluginNoticeComponent;
   readonly pluginSettingsComponent: PluginSettingsComponent;
@@ -76,6 +79,12 @@ interface DescribedRow {
 
 interface DisabledPredicateRow {
   readonly disabled: () => boolean;
+}
+
+interface MockLogsComponent {
+  readonly getFolder: Mock<() => null | string>;
+  readonly offerToDeleteLogs: Mock<() => Promise<void>>;
+  readonly openFolder: Mock<() => Promise<void>>;
 }
 
 /**
@@ -161,10 +170,17 @@ function createPluginSettingsTab(overrides?: CreatePluginSettingsTabOverrides): 
 
   const openPluginDebugMessagesView = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
+  const logsComponent: MockLogsComponent = {
+    getFolder: vi.fn<() => null | string>().mockReturnValue(overrides?.logsFolder === undefined ? '/tmp/logs' : overrides.logsFolder),
+    offerToDeleteLogs: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    openFolder: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+  };
+
   const tab = new PluginSettingsTab({
     debugController,
     debugMode,
     emulateMobileMode,
+    logsComponent: castTo<LogsComponent>(logsComponent),
     openPluginDebugMessagesView,
     plugin,
     pluginDebugMessages,
@@ -172,7 +188,7 @@ function createPluginSettingsTab(overrides?: CreatePluginSettingsTabOverrides): 
     pluginSettingsComponent
   });
 
-  return { openPluginDebugMessagesView, pluginNoticeComponent, pluginSettingsComponent, tab };
+  return { logsComponent, openPluginDebugMessagesView, pluginNoticeComponent, pluginSettingsComponent, tab };
 }
 
 /**
@@ -405,7 +421,7 @@ describe('PluginSettingsTab', () => {
   });
 
   describe('Memory troubleshooting group', () => {
-    it('should disable the monitor rows while the monitor is off, but not the switch and the folder', () => {
+    it('should disable the monitor rows while the monitor is off, but not the switch', () => {
       const { pluginSettingsComponent, tab } = createPluginSettingsTab();
       const group = getGroup(tab, 'Memory troubleshooting');
       function getDisabledStates(): Record<string, boolean> {
@@ -415,13 +431,10 @@ describe('PluginSettingsTab', () => {
       expect(getDisabledStates()).toEqual({
         'Critical threshold': true,
         'Desktop: Monitor memory': false,
-        'Diagnostics folder': false,
         'Heap snapshot at the critical threshold': true,
         'Sample allocations': true,
         'Sample interval': true,
-        'Trail size limit': true,
-        'Warning threshold': true,
-        'Write the memory trail': true
+        'Warning threshold': true
       });
 
       vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
@@ -442,6 +455,61 @@ describe('PluginSettingsTab', () => {
       await waitForAllAsyncOperations();
 
       expect(refreshDomStateSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('Logs group', () => {
+    it('should offer to delete the logs only when they are turned off', async () => {
+      const { logsComponent, pluginSettingsComponent, tab } = createPluginSettingsTab();
+      const toggle = renderGroupToggles(tab, getGroup(tab, 'Logs')).get('Keep logs');
+      vi.spyOn(pluginSettingsComponent, 'setProperty').mockResolvedValue('');
+      const refreshDomStateSpy = vi.fn();
+      tab.refreshDomState = refreshDomStateSpy;
+
+      toggle?.onClick();
+      await waitForAllAsyncOperations();
+      expect(refreshDomStateSpy).toHaveBeenCalledOnce();
+      expect(logsComponent.offerToDeleteLogs).toHaveBeenCalledOnce();
+
+      toggle?.onClick();
+      await waitForAllAsyncOperations();
+      expect(refreshDomStateSpy).toHaveBeenCalledTimes(2);
+      expect(logsComponent.offerToDeleteLogs).toHaveBeenCalledOnce();
+    });
+
+    it('should open the logs folder from its button', async () => {
+      const { logsComponent, tab } = createPluginSettingsTab();
+      const row = getGroup(tab, 'Logs').items.at(-1);
+      const setting = new SettingEx(tab.containerEl);
+      if (row && 'render' in row) {
+        row.render(setting, castTo<SettingGroup>(null));
+      }
+      castTo<ClickableButtonComponent>(setting.components[0]).simulateClick__();
+      await waitForAllAsyncOperations();
+      expect(logsComponent.openFolder).toHaveBeenCalledOnce();
+    });
+
+    it('should disable only the trail limit while the logs are off', () => {
+      const { pluginSettingsComponent, tab } = createPluginSettingsTab();
+      vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({ ...pluginSettingsComponent.defaultSettings, shouldKeepLogs: false });
+      const rows = getGroup(tab, 'Logs').items;
+      expect(Object.fromEntries(rows.map((row) => ['name' in row ? row.name : '', castTo<DisabledPredicateRow>(row).disabled()]))).toEqual({
+        'Keep logs': false,
+        'Keep logs for days': false,
+        'Logs folder': false,
+        'Logs size limit': false,
+        'Trail size limit': true
+      });
+    });
+
+    it('should show the folder, and say where there is none', () => {
+      function getFolderText(logsFolder: null | string): string {
+        const row = getGroup(createPluginSettingsTab({ logsFolder }).tab, 'Logs').items.at(-1);
+        return castTo<DescribedRow>(row).desc.textContent;
+      }
+
+      expect(getFolderText('/tmp/logs')).toContain('/tmp/logs');
+      expect(getFolderText(null)).toBe('No logs are written on this device (Desktop only).');
     });
   });
 
@@ -469,8 +537,7 @@ describe('PluginSettingsTab', () => {
         'Monitor freezes': false,
         'Name the plugin behind freezes': true,
         'Notice after blocked seconds': true,
-        'Notice cooldown': true,
-        'Write the freeze trail': true
+        'Notice cooldown': true
       });
 
       vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({

@@ -2,6 +2,7 @@ import type {
   PluginNoticeComponent,
   PluginNoticeComponentShowNoticeOptions
 } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import type { NoticeButton } from '@mnaoumov/obsidian-lib/notice-buttons';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type { App } from 'obsidian';
 import type { Mock } from 'vitest';
@@ -11,6 +12,7 @@ import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import {
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync
 } from 'node:fs';
@@ -34,6 +36,7 @@ import type {
 import type { PluginSettings } from '../settings/plugin-settings.ts';
 import type { FreezeProfileWriter } from './freeze-profiler-component.ts';
 
+import { LogsComponent } from '../diagnostics/logs-component.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { FreezeProfileModal } from './freeze-profile-modal.ts';
 import { FreezeProfilerComponent } from './freeze-profiler-component.ts';
@@ -67,17 +70,19 @@ const IDLE_PROFILE: CpuProfile = { ...BUSY_PROFILE, samples: [2], timeDeltas: [0
 interface Harness {
   readonly appendedLines: string[];
   readonly component: FreezeProfilerComponent;
+  readonly openFile: Mock<(filePath: string) => Promise<void>>;
   readonly profiles: CpuProfile[];
   readonly rendererDebugger: MockRendererDebugger;
   readonly showNotice: Mock;
   readonly write: Mock<(fileName: string, profile: CpuProfile) => string>;
   readonly writeClipboard: Mock<(text: string) => Promise<void>>;
+  readonly writeReport: Mock<(fileName: string, report: string) => string>;
 }
 
 interface HarnessOptions {
-  readonly diagnosticsFolder?: string;
   readonly hasDebugger?: boolean;
   readonly settings?: Partial<PluginSettings>;
+  readonly systemTemporaryFolder?: string;
   // `default` leaves the writer out, so the component builds its own.
   readonly writer?: 'default' | FreezeProfileWriter | null;
 }
@@ -96,7 +101,6 @@ function createHarness(options: HarnessOptions = {}): Harness {
   vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue({
     ...pluginSettingsComponent.defaultSettings,
     freezeNoticeBlockedSeconds: 0.5,
-    memoryDiagnosticsFolder: options.diagnosticsFolder ?? '',
     ...options.settings
   });
 
@@ -122,8 +126,19 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const writeClipboard = vi.fn<(text: string) => Promise<void>>(() => noopAsync());
   const appendedLines: string[] = [];
 
+  const writeReport = vi.fn<(fileName: string, report: string) => string>((fileName) => `/tmp/${fileName}`);
+  const app = castTo<App>({ appId: 'vault-id', plugins: { manifests: { blocky: { name: 'Blocky' } } }, vault: { getName: () => 'Vault' } });
+  const pluginNoticeComponent = strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) });
+  const logsComponent = new LogsComponent({
+    app,
+    pluginNoticeComponent,
+    pluginSettingsComponent,
+    systemTemporaryFolder: options.systemTemporaryFolder ?? tmpdir()
+  });
+  const openFile = vi.spyOn(logsComponent, 'openFile').mockResolvedValue(undefined);
+
   const component = new FreezeProfilerComponent({
-    app: castTo<App>({ plugins: { manifests: { blocky: { name: 'Blocky' } } }, vault: { getName: () => 'Vault' } }),
+    app,
     getDebugger: (): null | RendererDebugger => options.hasDebugger === false ? null : rendererDebugger,
     host: {
       appendTrailLine: (line: string): void => {
@@ -131,16 +146,17 @@ function createHarness(options: HarnessOptions = {}): Harness {
       },
       getActivity: (): string => 'command app:reload ended 5s ago (ran 0s)'
     },
+    logsComponent,
     now: (): number => Date.now(),
     performanceNow: (): number => 0,
     pluginId: 'advanced-debug-mode',
-    pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
+    pluginNoticeComponent,
     pluginSettingsComponent,
     writeClipboard,
-    ...(options.writer !== 'default' && { writer: options.writer === undefined ? { write } : options.writer })
+    ...(options.writer !== 'default' && { writer: options.writer === undefined ? { write, writeReport } : options.writer })
   });
 
-  return { appendedLines, component, profiles, rendererDebugger, showNotice, write, writeClipboard };
+  return { appendedLines, component, openFile, profiles, rendererDebugger, showNotice, write, writeClipboard, writeReport };
 }
 
 function getCommandResult(method: string, profiles: CpuProfile[]): unknown {
@@ -155,6 +171,10 @@ function getCommandResult(method: string, profiles: CpuProfile[]): unknown {
       return {};
     }
   }
+}
+
+function getNoticeButtons(showNotice: Mock): readonly NoticeButton[] {
+  return castTo<PluginNoticeComponentShowNoticeOptions>(showNotice.mock.calls[0]?.[1]).buttons ?? [];
 }
 
 function getNoticeFragment(showNotice: Mock): DocumentFragment {
@@ -195,7 +215,7 @@ describe('FreezeProfilerComponent', () => {
     expect(showNotice).toHaveBeenCalledOnce();
     expect(getNoticeFragment(showNotice).textContent).toContain('Blocky blocked the window for 0.5 of the last 60 s.');
     expect(getNoticeFragment(showNotice).querySelector('code')?.textContent).toBe('Blocky');
-    expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { onHide: expect.any(Function) as unknown, shouldHideOnClick: false }]);
+    expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { buttons: expect.any(Array) as unknown, onHide: expect.any(Function) as unknown, shouldHideOnClick: false }]);
 
     // An idle segment adds nothing but its cost.
     await vi.advanceTimersByTimeAsync(SEGMENT);
@@ -252,20 +272,49 @@ describe('FreezeProfilerComponent', () => {
     component.unload();
   });
 
-  it('should open the details and copy the report from the notice', async () => {
-    const { component, profiles, showNotice, writeClipboard } = createHarness();
+  it('should save the report, and offer the details, the report and a copy of it from the notice', async () => {
+    const { component, openFile, profiles, showNotice, writeClipboard, writeReport } = createHarness();
     profiles.push(BUSY_PROFILE);
     component.load();
     await vi.advanceTimersByTimeAsync(SEGMENT);
 
-    const [detailsButton, copyButton] = [...getNoticeFragment(showNotice).querySelectorAll('button')];
-    detailsButton?.click();
-    expect(FreezeProfileModal.prototype.open).toHaveBeenCalledOnce();
+    const reportFileName = writeReport.mock.calls[0]?.[0] ?? '';
+    expect(reportFileName).toMatch(/^freeze-report-2026-12-14T[\d.-]+Z\.md$/);
+    expect(writeReport).toHaveBeenCalledExactlyOnceWith(reportFileName, expect.stringContaining('- Blocky (blocky): 0.5 s'));
 
-    copyButton?.click();
-    await vi.advanceTimersByTimeAsync(0);
+    const buttons = getNoticeButtons(showNotice);
+    expect(buttons.map((button) => [button.text, button.shouldHideNotice])).toEqual([['Details', false], ['Open report', false], ['Copy report', false]]);
+    for (const button of buttons) {
+      await button.onClick();
+    }
+    expect(FreezeProfileModal.prototype.open).toHaveBeenCalledOnce();
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(`/tmp/${reportFileName}`);
     expect(writeClipboard).toHaveBeenCalledWith(expect.stringContaining('- Blocky (blocky): 0.5 s'));
     expect(showNotice).toHaveBeenLastCalledWith('The freeze report is copied to the clipboard.');
+    component.unload();
+  });
+
+  it('should rewrite the report of the open notice when a culprit is added to it', async () => {
+    const { component, profiles, writeReport } = createHarness({ settings: { freezeNoticeCooldownInMinutes: 0 } });
+    profiles.push(BUSY_PROFILE, OTHER_BUSY_PROFILE);
+    component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT * 2);
+
+    expect(writeReport).toHaveBeenCalledTimes(2);
+    expect(writeReport.mock.calls[1]?.[0]).toBe(writeReport.mock.calls[0]?.[0]);
+    expect(writeReport.mock.calls[1]?.[1]).toContain('other');
+    component.unload();
+  });
+
+  it('should write nothing while the logs are off, and still show the notice', async () => {
+    const { component, profiles, showNotice, write, writeReport } = createHarness({ settings: { shouldKeepLogs: false } });
+    profiles.push(BUSY_PROFILE);
+    component.load();
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+
+    expect(write).not.toHaveBeenCalled();
+    expect(writeReport).not.toHaveBeenCalled();
+    expect(getNoticeButtons(showNotice).map((button) => button.text)).toEqual(['Details', 'Copy report']);
     component.unload();
   });
 
@@ -321,6 +370,9 @@ describe('FreezeProfilerComponent', () => {
       writer: {
         write: (): string => {
           throw new Error('disk full');
+        },
+        writeReport: (): string => {
+          throw new Error('disk full');
         }
       }
     });
@@ -329,6 +381,8 @@ describe('FreezeProfilerComponent', () => {
     await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(failing.component.getRecords()[0]?.profileFilePath).toBeNull();
     expect(console.error).toHaveBeenCalledWith('Could not save the freeze profile', expect.anything());
+    expect(console.error).toHaveBeenCalledWith('Could not save the freeze report', expect.anything());
+    expect(getNoticeButtons(failing.showNotice).map((button) => button.text)).toEqual(['Details', 'Copy report']);
     failing.component.unload();
 
     const unsaved = createHarness({ writer: null });
@@ -339,17 +393,20 @@ describe('FreezeProfilerComponent', () => {
     unsaved.component.unload();
   });
 
-  it('should save the profile as JSON in the diagnostics folder on desktop', async () => {
+  it('should save the profile as JSON and the report in the logs folder on desktop', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'freeze-profile-test-'));
     try {
-      const { component, profiles } = createHarness({ diagnosticsFolder: folder, writer: 'default' });
+      const { component, profiles } = createHarness({ systemTemporaryFolder: folder, writer: 'default' });
       profiles.push(BUSY_PROFILE);
       component.load();
       await vi.advanceTimersByTimeAsync(SEGMENT);
 
       const filePath = component.getRecords()[0]?.profileFilePath ?? '';
-      expect(filePath).toBe(join(folder, 'freeze-profile-2026-12-14T16-00-00.000Z.cpuprofile'));
+      const logsFolder = join(folder, 'obsidian-advanced-debug-mode', 'Vault-vault-id');
+      expect(filePath).toBe(join(logsFolder, 'freezes', 'freeze-profile-2026-12-14T16-00-00.000Z.cpuprofile'));
       expect(JSON.parse(readFileSync(filePath, 'utf-8'))).toEqual(BUSY_PROFILE);
+      const [reportFileName = ''] = readdirSync(join(logsFolder, 'reports'));
+      expect(readFileSync(join(logsFolder, 'reports', reportFileName), 'utf-8')).toContain('- Blocky (blocky): 0.5 s');
       component.unload();
     } finally {
       rmSync(folder, { force: true, recursive: true });
@@ -383,6 +440,7 @@ describe('FreezeProfilerComponent', () => {
       app: castTo<App>({ plugins: { manifests: {} } }),
       getDebugger: (): RendererDebugger => rendererDebugger,
       host: { appendTrailLine: vi.fn(), getActivity: (): string => '' },
+      logsComponent: castTo<LogsComponent>({}),
       pluginId: 'advanced-debug-mode',
       pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(vi.fn()) }),
       pluginSettingsComponent: castTo<PluginSettingsComponent>({ settings: { freezeNoticeBlockedSeconds: 100, freezeNoticeCooldownInMinutes: 10, freezeThresholdInMilliseconds: 200 } }),
@@ -402,6 +460,7 @@ describe('FreezeProfilerComponent', () => {
     const component = new FreezeProfilerComponent({
       app: castTo<App>({}),
       host: { appendTrailLine: vi.fn(), getActivity: (): string => '' },
+      logsComponent: castTo<LogsComponent>({}),
       pluginId: 'advanced-debug-mode',
       pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
       pluginSettingsComponent: castTo<PluginSettingsComponent>({ settings: { freezeNoticeCooldownInMinutes: 10 } })

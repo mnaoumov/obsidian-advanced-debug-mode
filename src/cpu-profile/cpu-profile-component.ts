@@ -7,14 +7,14 @@ import type {
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import { noop } from '@mnaoumov/typescript-lib/function';
-import { Platform } from 'obsidian';
 
+import type { LogsComponent } from '../diagnostics/logs-component.ts';
 import type { RendererDebugger } from '../diagnostics/renderer-debugger.ts';
 import type { PluginLoadTimes } from '../plugin-load-times/plugin-load-times.ts';
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import type { CpuProfile } from './cpu-profile.ts';
 
-import { getDiagnosticsFolder } from '../diagnostics/diagnostics-folder.ts';
+import { LogSubfolder } from '../diagnostics/logs.ts';
 import { getWindowDebugger } from '../diagnostics/renderer-debugger.ts';
 import { formatMilliseconds } from '../plugin-load-times/plugin-load-times.ts';
 import { CpuProfileModal } from './cpu-profile-modal.ts';
@@ -41,18 +41,19 @@ export interface CpuProfileRecording {
  * Saves a recorded profile. Desktop only: mobile has no Node.js `fs`.
  */
 export interface CpuProfileWriter {
-  // Writes the profile and returns the path it was written to.
-  readonly write: (fileName: string, profile: CpuProfile) => string;
+  // Writes the profile and returns the path it was written to, or `null` off the desktop app.
+  readonly write: (fileName: string, profile: CpuProfile, subfolder: LogSubfolder) => null | string;
 }
 
 interface CpuProfileComponentConstructorParams {
   readonly app: App;
   // The main window's debugger unless a test passes its own; `null` where there is none.
   readonly getDebugger?: () => null | RendererDebugger;
+  readonly logsComponent: LogsComponent;
   readonly pluginLoadTimes?: PluginLoadTimes;
   readonly pluginNoticeComponent: PluginNoticeComponent;
   readonly pluginSettingsComponent: PluginSettingsComponent;
-  // Built from Node.js on desktop when left out; `null` saves nothing.
+  // The logs folder when left out; `null` saves nothing.
   readonly writer?: CpuProfileWriter | null;
 }
 
@@ -71,26 +72,30 @@ const STARTUP_PROFILE_MAX_DURATION_IN_MILLISECONDS = 120_000;
 const STARTUP_NOTICE_PLUGIN_COUNT = 3;
 
 /**
- * Records a CPU profile of the renderer, saves it to the diagnostics folder and shows the CPU time per plugin.
+ * Records a CPU profile of the renderer, saves it to the logs folder and shows the CPU time per plugin.
  */
 export class CpuProfileComponent extends ComponentEx {
   private abortController: AbortController | null = null;
   private readonly app: App;
   private readonly getDebugger: () => null | RendererDebugger;
   private lastRecording: CpuProfileRecording | null = null;
+  private readonly logsComponent: LogsComponent;
   private readonly pluginLoadTimes: null | PluginLoadTimes;
   private readonly pluginNoticeComponent: PluginNoticeComponent;
   private readonly pluginSettingsComponent: PluginSettingsComponent;
-  private writer: CpuProfileWriter | null | undefined;
+  private readonly writer: CpuProfileWriter | null;
 
   public constructor(params: CpuProfileComponentConstructorParams) {
     super();
     this.app = params.app;
     this.getDebugger = params.getDebugger ?? ((): null | RendererDebugger => getWindowDebugger(window));
+    this.logsComponent = params.logsComponent;
     this.pluginLoadTimes = params.pluginLoadTimes ?? null;
     this.pluginNoticeComponent = params.pluginNoticeComponent;
     this.pluginSettingsComponent = params.pluginSettingsComponent;
-    this.writer = params.writer;
+    this.writer = params.writer === undefined
+      ? { write: (fileName, profile, subfolder): null | string => this.logsComponent.write(subfolder, fileName, JSON.stringify(profile)) }
+      : params.writer;
   }
 
   /**
@@ -173,7 +178,7 @@ export class CpuProfileComponent extends ComponentEx {
 
     notice.hide();
     const recording: CpuProfileRecording = {
-      filePath: this.save(getCpuProfileFileName(timestamp), profile),
+      filePath: this.save(getCpuProfileFileName(timestamp), profile, LogSubfolder.CpuProfiles),
       isStartup: false,
       profile,
       timestamp
@@ -223,43 +228,6 @@ export class CpuProfileComponent extends ComponentEx {
     this.abortController?.abort();
   }
 
-  private createDesktopWriter(): CpuProfileWriter | null {
-    if (!Platform.isDesktop) {
-      return null;
-    }
-
-    // The Node.js built-ins are loaded here, behind the desktop guard, so that no module reaches them through a static import.
-    // They take `require()`, not `import()`: esbuild leaves a dynamic `import()` of an external module native, and the renderer cannot resolve a `node:` URL.
-    /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
-    const fs = require('node:fs') as typeof import('node:fs');
-    const os = require('node:os') as typeof import('node:os');
-    const path = require('node:path') as typeof import('node:path');
-    /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Back on after the desktop-guarded loads. */
-    const { app, pluginSettingsComponent } = this;
-    return {
-      write(fileName: string, profile: CpuProfile): string {
-        const folder = getDiagnosticsFolder({
-          configuredFolder: pluginSettingsComponent.settings.memoryDiagnosticsFolder,
-          joinPath: path.join,
-          systemTemporaryFolder: os.tmpdir(),
-          vaultName: app.vault.getName()
-        });
-        fs.mkdirSync(folder, { recursive: true });
-        const filePath = path.join(folder, fileName);
-        fs.writeFileSync(filePath, JSON.stringify(profile));
-        return filePath;
-      }
-    };
-  }
-
-  private getWriter(): CpuProfileWriter | null {
-    // `undefined` is "not built yet"; `null` is "save nothing", which a test or mobile sets.
-    if (this.writer === undefined) {
-      this.writer = this.createDesktopWriter();
-    }
-    return this.writer;
-  }
-
   private async recordStartup(params: CpuProfileComponentRecordStartupParams): Promise<CpuProfileRecording | null> {
     const { abortController, cdp, onStarted } = params;
     const timestamp = Date.now();
@@ -290,7 +258,7 @@ export class CpuProfileComponent extends ComponentEx {
     }
 
     const recording: CpuProfileRecording = {
-      filePath: this.save(getStartupCpuProfileFileName(timestamp), profile),
+      filePath: this.save(getStartupCpuProfileFileName(timestamp), profile, LogSubfolder.Startup),
       isStartup: true,
       profile,
       timestamp
@@ -302,14 +270,9 @@ export class CpuProfileComponent extends ComponentEx {
     return recording;
   }
 
-  private save(fileName: string, profile: CpuProfile): null | string {
-    const writer = this.getWriter();
-    if (!writer) {
-      return null;
-    }
-
+  private save(fileName: string, profile: CpuProfile, subfolder: LogSubfolder): null | string {
     try {
-      return writer.write(fileName, profile);
+      return this.writer?.write(fileName, profile, subfolder) ?? null;
     } catch (error) {
       console.error('Could not save the CPU profile', { error });
       return null;

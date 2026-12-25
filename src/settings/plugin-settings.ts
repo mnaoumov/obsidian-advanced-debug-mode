@@ -40,15 +40,16 @@ export class PluginSettings {
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public freezeThresholdInMilliseconds = 200;
   public layoutLoadDelayInMilliseconds = 0;
+  // A log the plugin wrote by itself is deleted once it is this old.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public logsMaxAgeInDays = 14;
+  // Over this, the oldest logs the plugin wrote by itself are deleted.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public logsMaxSizeInMegabytes = 100;
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public memoryCriticalThresholdInPercent = 90;
-  // Where the memory trail, the heap snapshots, the startup history and the freeze trail go. Empty means a folder under the system temp folder, which keeps a
-  // multi-gigabyte snapshot out of the vault and out of whatever syncs it.
-  public memoryDiagnosticsFolder = '';
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public memorySampleIntervalInSeconds = 10;
-  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
-  public memoryTrailMaxSizeInMegabytes = 10;
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public memoryWarningThresholdInPercent = 70;
   public metadataCacheInitializeDelayInMilliseconds = 0;
@@ -65,6 +66,9 @@ export class PluginSettings {
   public shouldIncludeInternalStackFrames = false;
   public shouldIncludeLongStackTraces = true;
   public shouldIncludeTimedOutTasksDetails = true;
+  // Everything the plugin writes to disk by itself. On by default: the monitors behind it are off by default, and a crash
+  // can only be explained by a log written before it.
+  public shouldKeepLogs = true;
   // Off by default: it moves this plugin first in `community-plugins.json`, a change the user opts into.
   public shouldLoadFirst = false;
   // Off by default: measuring keeps this plugin first in `community-plugins.json`, a change the user opts into.
@@ -80,12 +84,13 @@ export class PluginSettings {
   // Off by default: it keeps Chromium's sampling heap profiler running, which costs a little time on every allocation it samples.
   public shouldSampleAllocations = false;
   public shouldTimeoutLongRunningTasks = true;
-  public shouldWriteFreezeTrail = true;
   public shouldWriteHeapSnapshotOnCritical = false;
-  public shouldWriteMemoryTrail = true;
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public stackTraceLimit = 100;
   // A renderer that sends no heartbeat for this long is stalled, and its stack is captured every as long while it lasts.
   // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
   public stallThresholdInSeconds = 30;
+  // A trail over this is renamed to its one backup and started again.
+  // eslint-disable-next-line no-magic-numbers -- Magic numbers are OK in settings.
+  public trailMaxSizeInMegabytes = 10;
 }

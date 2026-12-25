@@ -30,6 +30,8 @@ import type { PluginSettings } from '../settings/plugin-settings.ts';
 import type { CpuProfileWriter } from './cpu-profile-component.ts';
 import type { CpuProfile } from './cpu-profile.ts';
 
+import { LogsComponent } from '../diagnostics/logs-component.ts';
+import { LogSubfolder } from '../diagnostics/logs.ts';
 import { PluginLoadTimes } from '../plugin-load-times/plugin-load-times.ts';
 import { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import { CpuProfileComponent } from './cpu-profile-component.ts';
@@ -63,16 +65,16 @@ interface Harness {
   readonly rendererDebugger: MockRendererDebugger;
   readonly settings: PluginSettings;
   readonly showNotice: Mock;
-  readonly write: Mock<(fileName: string, profile: CpuProfile) => string>;
+  readonly write: Mock<CpuProfileWriter['write']>;
 }
 
 interface HarnessOptions {
-  readonly diagnosticsFolder?: string;
   readonly hasDebugger?: boolean;
   readonly isLayoutReady?: boolean;
   readonly isStartupProfileArmed?: boolean;
   readonly pluginLoadTimes?: PluginLoadTimes;
   readonly profile?: CpuProfile;
+  readonly systemTemporaryFolder?: string;
   // `default` leaves the writer out, so the component builds its own.
   readonly writer?: 'default' | CpuProfileWriter | null;
 }
@@ -91,7 +93,6 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const settings: PluginSettings = {
     ...pluginSettingsComponent.defaultSettings,
     cpuProfileDurationInSeconds: DURATION_IN_SECONDS,
-    memoryDiagnosticsFolder: options.diagnosticsFolder ?? '',
     shouldProfileNextStartup: options.isStartupProfileArmed ?? false
   };
   vi.spyOn(pluginSettingsComponent, 'settings', 'get').mockReturnValue(settings);
@@ -123,20 +124,28 @@ function createHarness(options: HarnessOptions = {}): Harness {
     }
     return { hide };
   });
-  const write = vi.fn<(fileName: string, profile: CpuProfile) => string>((fileName) => `/tmp/${fileName}`);
+  const write = vi.fn<CpuProfileWriter['write']>((fileName) => `/tmp/${fileName}`);
 
-  const component = new CpuProfileComponent({
-    app: castTo<App>({
-      plugins: { manifests: { known: { name: 'Known plugin' } } },
-      vault: { getName: () => 'Vault' },
-      workspace: {
-        layoutReady: options.isLayoutReady ?? false,
-        onLayoutReady: (callback: () => void): void => {
-          layoutReadyCallbacks.push(callback);
-        }
+  const app = castTo<App>({
+    appId: 'vault-id',
+    plugins: { manifests: { known: { name: 'Known plugin' } } },
+    vault: { getName: () => 'Vault' },
+    workspace: {
+      layoutReady: options.isLayoutReady ?? false,
+      onLayoutReady: (callback: () => void): void => {
+        layoutReadyCallbacks.push(callback);
       }
-    }),
+    }
+  });
+  const component = new CpuProfileComponent({
+    app,
     getDebugger: (): null | RendererDebugger => options.hasDebugger === false ? null : rendererDebugger,
+    logsComponent: new LogsComponent({
+      app,
+      pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
+      pluginSettingsComponent,
+      systemTemporaryFolder: options.systemTemporaryFolder ?? tmpdir()
+    }),
     ...(options.pluginLoadTimes && { pluginLoadTimes: options.pluginLoadTimes }),
     pluginNoticeComponent: strictProxy<PluginNoticeComponent>({ showNotice: castTo<PluginNoticeComponent['showNotice']>(showNotice) }),
     pluginSettingsComponent,
@@ -177,7 +186,7 @@ describe('CpuProfileComponent', () => {
     const recording = await promise;
 
     expect(recording).toEqual({ filePath: '/tmp/cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', isStartup: false, profile: PROFILE, timestamp: Date.parse('2026-12-08T21:30:00.000Z') });
-    expect(write).toHaveBeenCalledWith('cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', PROFILE);
+    expect(write).toHaveBeenCalledWith('cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', PROFILE, LogSubfolder.CpuProfiles);
     expect(rendererDebugger.sendCommand).toHaveBeenCalledWith('Profiler.stop');
     expect(hide).toHaveBeenCalledOnce();
     expect(component.isRecording()).toBe(false);
@@ -247,15 +256,15 @@ describe('CpuProfileComponent', () => {
     await expect(unsavedPromise).resolves.toMatchObject({ filePath: null });
   });
 
-  it('should save the profile as JSON in the diagnostics folder on desktop', async () => {
+  it('should save the profile as JSON in the logs folder on desktop', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'cpu-profile-test-'));
     try {
-      const { component } = createHarness({ diagnosticsFolder: folder, writer: 'default' });
+      const { component } = createHarness({ systemTemporaryFolder: folder, writer: 'default' });
       const promise = component.record();
       component.stop();
       const recording = await promise;
 
-      expect(recording?.filePath).toBe(join(folder, 'cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile'));
+      expect(recording?.filePath).toBe(join(folder, 'obsidian-advanced-debug-mode', 'Vault-vault-id', 'cpu-profiles', 'cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile'));
       expect(JSON.parse(readFileSync(recording?.filePath ?? '', 'utf-8'))).toEqual(PROFILE);
     } finally {
       rmSync(folder, { force: true, recursive: true });
@@ -296,6 +305,7 @@ describe('CpuProfileComponent', () => {
   it('should read the window\'s debugger by default, which jsdom does not have', () => {
     const component = new CpuProfileComponent({
       app: castTo<App>({}),
+      logsComponent: castTo<LogsComponent>({}),
       pluginNoticeComponent: strictProxy<PluginNoticeComponent>({}),
       pluginSettingsComponent: castTo<PluginSettingsComponent>({})
     });
@@ -340,7 +350,7 @@ describe('CpuProfileComponent', () => {
       fireLayoutReady();
       await expect(pluginLoadTimes.getStartupCpuProfilePath()).resolves.toBe('/tmp/startup-cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile');
 
-      expect(write).toHaveBeenCalledWith('startup-cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', PLUGIN_PROFILE);
+      expect(write).toHaveBeenCalledWith('startup-cpu-profile-2026-12-08T21-30-00.000Z.cpuprofile', PLUGIN_PROFILE, LogSubfolder.Startup);
       expect(settings.shouldProfileNextStartup).toBe(false);
       expect(component.isRecording()).toBe(false);
       expect(component.getLastRecording()).toMatchObject({ isStartup: true, profile: PLUGIN_PROFILE });

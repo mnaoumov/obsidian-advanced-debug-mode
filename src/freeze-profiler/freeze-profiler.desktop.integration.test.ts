@@ -2,11 +2,10 @@ import type { InteropElectronModule } from '@obsidian-typings/obsidian-public-la
 
 import {
   existsSync,
-  mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   evalInObsidian,
@@ -19,6 +18,8 @@ import {
   expect,
   it
 } from 'vitest';
+
+import { prepareLogsFolder } from '../test-helpers/logs-folder.test.helper.ts';
 
 interface CpuUsageResult {
   readonly cpuInMilliseconds: number;
@@ -121,7 +122,7 @@ async function readNoticeTexts(): Promise<string[]> {
 }
 
 function readProfileLines(): ProfileTrailLine[] {
-  const trailPath = join(folder, 'freeze-trail.jsonl');
+  const trailPath = join(folder, 'freezes', 'freeze-trail.jsonl');
   return existsSync(trailPath)
     ? readFileSync(trailPath, 'utf-8')
       .trim()
@@ -136,8 +137,8 @@ function readProfileLines(): ProfileTrailLine[] {
 // notice, that an allocating plugin shows garbage collection, that a large heap does not make a segment expensive, that
 // an idle vault gives no notice, and what it costs.
 describe('Freeze profiler', () => {
-  beforeEach(() => {
-    folder = mkdtempSync(join(tmpdir(), 'adm-freeze-profiler-it-'));
+  beforeEach(async () => {
+    folder = await prepareLogsFolder();
   });
 
   afterEach(async () => {
@@ -166,7 +167,7 @@ describe('Freeze profiler', () => {
   });
 
   it('should name a plugin that blocks the window in many 300 ms pieces', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
+    await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, shouldMonitorFreezes: true });
     // Busy 300 ms of every 400 ms, in a named function, so the stack names it.
     await installProbe('this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 300; while (performance.now() < end) {} }, 400));');
 
@@ -189,11 +190,19 @@ describe('Freeze profiler', () => {
       callback: (): string[] => [...document.querySelectorAll('.notice .markdown-rendered.code > code')].map((codeEl) => codeEl.textContent)
     });
     expect(codeTexts).toContain(PROBE_NAME);
+
+    const buttonTexts = await evalInObsidian({
+      callback: (): string[] => [...document.querySelectorAll('.notice button')].map((button) => button.textContent)
+    });
+    expect(buttonTexts).toEqual(expect.arrayContaining(['Details', 'Open report', 'Copy report']));
+    const reportFileNames = readdirSync(join(folder, 'reports'));
+    expect(reportFileNames).toHaveLength(1);
+    expect(readFileSync(join(folder, 'reports', reportFileNames[0] ?? ''), 'utf-8')).toContain(`${PROBE_NAME} (${PROBE_ID})`);
   });
 
   it('should keep one notice, updated in place, when a culprit is named again', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     // Next to no cooldown, so every segment names the probe again.
-    await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, freezeNoticeCooldownInMinutes: 0.01, memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
+    await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, freezeNoticeCooldownInMinutes: 0.01, shouldMonitorFreezes: true });
     await installProbe('this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 300; while (performance.now() < end) {} }, 400));');
 
     const notices = await pollInObsidian({
@@ -207,7 +216,7 @@ describe('Freeze profiler', () => {
   });
 
   it('should show the garbage collection of a plugin that only allocates', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    await enableAdvancedDebugMode({ memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
+    await enableAdvancedDebugMode({ shouldMonitorFreezes: true });
     await installProbe(
       'this.registerInterval(window.setInterval(function allocate() { const end = performance.now() + 300; let kept = []; while (performance.now() < end) { kept.push({ text: String(Math.random()), list: new Array(64).fill(0) }); if (kept.length > 5000) { kept = []; } } }, 400));'
     );
@@ -225,7 +234,7 @@ describe('Freeze profiler', () => {
   it('should keep naming the plugin with DevTools open, the allocation sampler on and a recording made by hand in between', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
     await enableAdvancedDebugMode({
       cpuProfileDurationInSeconds: 2,
-      memoryDiagnosticsFolder: folder,
+
       shouldCloseDevToolsOnUnload: true,
       shouldMonitorFreezes: true,
       shouldMonitorMemory: true,
@@ -261,7 +270,7 @@ describe('Freeze profiler', () => {
     await installProbe(
       'this.kept = []; for (let i = 0; i < 4000000; i++) { this.kept.push({ index: i, nested: { text: String(i) } }); } this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 300; while (performance.now() < end) {} }, 400));'
     );
-    await enableAdvancedDebugMode({ memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
+    await enableAdvancedDebugMode({ shouldMonitorFreezes: true });
 
     await pollInObsidian({
       poll: () => document.title,
@@ -276,10 +285,10 @@ describe('Freeze profiler', () => {
   });
 
   it('should give no notice in an idle vault, and cost little', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
-    await enableAdvancedDebugMode({ memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true, shouldProfileFreezes: false });
+    await enableAdvancedDebugMode({ shouldMonitorFreezes: true, shouldProfileFreezes: false });
     const off = await measureRendererCpu();
 
-    await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, memoryDiagnosticsFolder: folder, shouldMonitorFreezes: true });
+    await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, shouldMonitorFreezes: true });
     const on = await measureRendererCpu();
     const overheadText = await evalInObsidian({
       callback({ app }): string {

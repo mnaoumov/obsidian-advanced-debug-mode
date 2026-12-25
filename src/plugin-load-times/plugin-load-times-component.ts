@@ -10,6 +10,7 @@ import {
   Platform
 } from 'obsidian';
 
+import type { LogsComponent } from '../diagnostics/logs-component.ts';
 import type { PluginSettingsComponent } from '../settings/plugin-settings-component.ts';
 import type {
   PluginLoadTimes,
@@ -17,7 +18,7 @@ import type {
   StartupReport
 } from './plugin-load-times.ts';
 
-import { getDiagnosticsFolder } from '../diagnostics/diagnostics-folder.ts';
+import { LogSubfolder } from '../diagnostics/logs.ts';
 import { PluginLoadTimesModal } from './plugin-load-times-modal.ts';
 import {
   buildStartupReport,
@@ -38,8 +39,9 @@ export interface StartupHistoryWriter {
 
 interface PluginLoadTimesComponentConstructorParams {
   readonly app: App;
-  // Built from Node.js on desktop when left out; `null` writes no history.
+  // The one in the logs folder when left out; `null` writes no history.
   readonly historyWriter?: null | StartupHistoryWriter;
+  readonly logsComponent: LogsComponent;
   // `performance.now()` unless a test passes its own clock.
   readonly now?: () => number;
   readonly pluginId: string;
@@ -61,6 +63,7 @@ export class PluginLoadTimesComponent extends ComponentEx {
   private readonly app: App;
   private historyWriter: null | StartupHistoryWriter | undefined;
   private latestStartupReport: null | StartupReport = null;
+  private readonly logsComponent: LogsComponent;
   private readonly now: () => number;
   private readonly pluginId: string;
   private readonly pluginLoadTimes: PluginLoadTimes;
@@ -71,6 +74,7 @@ export class PluginLoadTimesComponent extends ComponentEx {
     super();
     this.app = params.app;
     this.historyWriter = params.historyWriter;
+    this.logsComponent = params.logsComponent;
     this.now = params.now ?? ((): number => performance.now());
     this.pluginId = params.pluginId;
     this.pluginLoadTimes = params.pluginLoadTimes;
@@ -136,40 +140,18 @@ export class PluginLoadTimesComponent extends ComponentEx {
   }
 
   private createDesktopHistoryWriter(): null | StartupHistoryWriter {
-    if (!Platform.isDesktop) {
+    const { logsComponent } = this;
+    const filePath = logsComponent.getFilePath(LogSubfolder.Startup, STARTUP_HISTORY_FILE_NAME);
+    if (filePath === null) {
       return null;
     }
 
-    // The Node.js built-ins are loaded here, behind the desktop guard, so that no module reaches them through a static import.
-    // They take `require()`, not `import()`: esbuild leaves a dynamic `import()` of an external module native, and the renderer cannot resolve a `node:` URL.
-    /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
-    const fs = require('node:fs') as typeof import('node:fs');
-    const os = require('node:os') as typeof import('node:os');
-    const path = require('node:path') as typeof import('node:path');
-    /* eslint-enable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Back on after the desktop-guarded loads. */
-    const { app, pluginSettingsComponent } = this;
-    function getFolder(): string {
-      return getDiagnosticsFolder({
-        configuredFolder: pluginSettingsComponent.settings.memoryDiagnosticsFolder,
-        joinPath: path.join,
-        systemTemporaryFolder: os.tmpdir(),
-        vaultName: app.vault.getName()
-      });
-    }
-    function getFilePath(): string {
-      return path.join(getFolder(), STARTUP_HISTORY_FILE_NAME);
-    }
     return {
       append(line: string): void {
-        fs.mkdirSync(getFolder(), { recursive: true });
-        // Synchronous, like the memory trail: the line is on disk even if the renderer dies right after the startup.
-        fs.appendFileSync(getFilePath(), line);
+        logsComponent.append(LogSubfolder.Startup, STARTUP_HISTORY_FILE_NAME, line);
       },
-      getFilePath,
-      read(): string {
-        const filePath = getFilePath();
-        return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : '';
-      }
+      getFilePath: (): string => filePath,
+      read: (): string => logsComponent.readTrail(LogSubfolder.Startup, STARTUP_HISTORY_FILE_NAME)
     };
   }
 
@@ -256,7 +238,7 @@ export class PluginLoadTimesComponent extends ComponentEx {
   }
 
   private writeHistory(report: StartupReport): void {
-    const historyWriter = this.getHistoryWriter();
+    const historyWriter = this.pluginSettingsComponent.settings.shouldKeepLogs ? this.getHistoryWriter() : null;
     if (!historyWriter) {
       return;
     }

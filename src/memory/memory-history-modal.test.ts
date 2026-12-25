@@ -34,12 +34,12 @@ function createSample(timestamp: number, usedHeapBytes: number, vaultEvents?: Va
   };
 }
 
-function openModal(samples: MemorySample[]): MemoryHistoryModal {
+function openModal(samples: MemorySample[], trailFilePath: null | string = '/tmp/memory-trail.jsonl'): MemoryHistoryModal {
   const modal = new MemoryHistoryModal({
     app: new App(),
     desktopComponent: castTo<DesktopMemoryMonitorComponent>({
       getHistory: () => samples,
-      getTrailFilePath: () => '/tmp/memory-trail.jsonl'
+      getTrailFilePath: () => trailFilePath
     })
   });
   modal.onOpen();
@@ -53,6 +53,13 @@ describe('MemoryHistoryModal', () => {
     expect(modal.contentEl.textContent).toContain('/tmp/memory-trail.jsonl');
     expect(modal.contentEl.textContent).toContain('No samples yet.');
     expect(modal.contentEl.querySelector('table')).toBeNull();
+  });
+
+  it('should say that nothing survives a crash while the logs are off', () => {
+    const modal = openModal([], null);
+
+    expect(modal.contentEl.textContent).toContain('The logs are off, so nothing here survives a crash.');
+    expect(modal.contentEl.querySelector('code')).toBeNull();
   });
 
   it('should list the samples newest first, with the growth rate', () => {
