@@ -197,24 +197,29 @@ export class StartupBisectComponent extends ComponentEx {
   private async applyRound(state: StartupBisectState, message: string): Promise<void> {
     await this.setEnabledPlugins(getRoundEnabledPluginIds(state));
     const roundCount = getRemainingRoundCount(state.suspectPluginIds.length);
-    this.pluginNoticeComponent.showNotice(createFragment((f) => {
-      f.appendText(message);
-      f.createEl('br');
-      f.appendText(
-        `Next startup disables ${String(state.pendingDisabledPluginIds.length)} of the ${String(state.suspectPluginIds.length)} suspects; at most ${String(roundCount)} more ${roundCount === 1 ? 'startup' : 'startups'}. Reloading in ${String(Math.round(this.reloadDelayInMilliseconds / MILLISECONDS_PER_SECOND))} s.`
-      );
-      f.createEl('br');
-      f.createEl('button', { text: 'Reload now' }, (button) => {
-        button.addEventListener('click', () => {
-          this.reload();
-        });
-      });
-      f.createEl('button', { text: 'Cancel bisect' }, (button) => {
-        button.addEventListener('click', () => {
-          invokeAsyncSafely(() => this.cancel());
-        });
-      });
-    }));
+    this.pluginNoticeComponent.showNotice(
+      createFragment((f) => {
+        f.appendText(message);
+        f.createEl('br');
+        f.appendText(
+          `Next startup disables ${String(state.pendingDisabledPluginIds.length)} of the ${String(state.suspectPluginIds.length)} suspects; at most ${String(roundCount)} more ${roundCount === 1 ? 'startup' : 'startups'}. Reloading in ${String(Math.round(this.reloadDelayInMilliseconds / MILLISECONDS_PER_SECOND))} s.`
+        );
+      }),
+      {
+        buttons: [
+          {
+            onClick: (): void => {
+              this.reload();
+            },
+            text: 'Reload now'
+          },
+          {
+            onClick: (): Promise<void> => this.cancel(),
+            text: 'Cancel bisect'
+          }
+        ]
+      }
+    );
     this.clearReloadTimeout();
     this.reloadTimeoutId = window.setTimeout(() => {
       this.reload();

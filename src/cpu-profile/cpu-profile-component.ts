@@ -291,16 +291,14 @@ export class CpuProfileComponent extends ComponentEx {
 
   private showRecordingNotice(durationInSeconds: number): Notice {
     return this.pluginNoticeComponent.showNotice(
-      createFragment((f) => {
-        f.appendText(`Recording a CPU profile for ${String(durationInSeconds)} s. Do what is slow now.`);
-        f.createEl('br');
-        f.createEl('button', { text: 'Stop now' }, (button) => {
-          button.addEventListener('click', () => {
-            this.stop();
-          });
-        });
-      }),
+      `Recording a CPU profile for ${String(durationInSeconds)} s. Do what is slow now.`,
       {
+        buttons: [{
+          onClick: (): void => {
+            this.stop();
+          },
+          text: 'Stop now'
+        }],
         // Kept up for the whole recording, which outlasts a default notice; it is hidden when the recording ends.
         isPermanent: true
       }
@@ -310,11 +308,15 @@ export class CpuProfileComponent extends ComponentEx {
   private showStartupNotice(recording: CpuProfileRecording): void {
     const summary = summarizeCpuProfile(recording.profile);
     const busiestPlugins = summary.rows.filter((row) => row.kind === 'plugin').slice(0, STARTUP_NOTICE_PLUGIN_COUNT);
-    this.pluginNoticeComponent.showNotice(createFragment((f) => {
-      f.appendText(
-        `Profiled the startup up to layout ready: ${formatMilliseconds(summary.durationInMilliseconds)}, busy for ${formatMilliseconds(summary.busyTimeInMilliseconds)}.`
-      );
-      if (busiestPlugins.length > 0) {
+    this.pluginNoticeComponent.showNotice(
+      createFragment((f) => {
+        f.appendText(
+          `Profiled the startup up to layout ready: ${formatMilliseconds(summary.durationInMilliseconds)}, busy for ${formatMilliseconds(summary.busyTimeInMilliseconds)}.`
+        );
+        if (busiestPlugins.length === 0) {
+          return;
+        }
+
         f.createEl('br');
         f.appendText('Busiest plugins: ');
         for (const [index, row] of busiestPlugins.entries()) {
@@ -325,13 +327,15 @@ export class CpuProfileComponent extends ComponentEx {
           f.appendText(` (${formatMilliseconds(row.selfTimeInMilliseconds)})`);
         }
         f.appendText('.');
+      }),
+      {
+        buttons: [{
+          onClick: (): void => {
+            this.openLastRecording();
+          },
+          text: 'Show'
+        }]
       }
-      f.createEl('br');
-      f.createEl('button', { text: 'Show' }, (button) => {
-        button.addEventListener('click', () => {
-          this.openLastRecording();
-        });
-      });
-    }));
+    );
   }
 }

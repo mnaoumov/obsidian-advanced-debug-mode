@@ -296,19 +296,16 @@ export class PluginLoadDelaysComponent extends MonkeyAroundComponent {
   }
 
   private showNoticeWithReload(appendMessage: (f: DocumentFragment) => void): void {
-    this.pluginNoticeComponent.showNotice(createFragment((f) => {
-      appendMessage(f);
-      f.createEl('br');
-      f.createEl('button', { text: 'Reload' }, (button) => {
-        button.addEventListener('click', () => {
-          invokeAsyncSafely(async () => {
-            // The order fix is saved without waiting, and a reload must not overtake it.
-            await this.app.plugins.saveConfig();
-            this.app.commands.executeCommandById('app:reload');
-          });
-        });
-      });
-    }));
+    this.pluginNoticeComponent.showNotice(createFragment(appendMessage), {
+      buttons: [{
+        onClick: async (): Promise<void> => {
+          // The order fix is saved without waiting, and a reload must not overtake it.
+          await this.app.plugins.saveConfig();
+          this.app.commands.executeCommandById('app:reload');
+        },
+        text: 'Reload'
+      }]
+    });
   }
 
   /**
