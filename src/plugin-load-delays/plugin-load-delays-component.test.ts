@@ -1,4 +1,5 @@
 import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import type { NoticeButton } from '@mnaoumov/obsidian-lib/notice-buttons';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type {
   App,
@@ -140,6 +141,10 @@ function getNoticeText(showNotice: Context['showNotice']): string {
   return typeof message === 'string' ? message : message?.textContent ?? '';
 }
 
+function getReloadButton(showNotice: Context['showNotice']): NoticeButton | null {
+  return showNotice.mock.calls[0]?.[1]?.buttons?.[0] ?? null;
+}
+
 function onSettings(settings: Record<string, unknown>): Record<string, unknown> {
   return { defaultPluginLoadDelayInMilliseconds: DELAY_MS, shouldDelayPluginLoading: true, ...settings };
 }
@@ -172,11 +177,11 @@ describe('PluginLoadDelaysComponent', () => {
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a', 'plugin-b']);
     expect(app.plugins.saveConfig).toHaveBeenCalledOnce();
     expect(getNoticeText(showNotice)).toBe(
-      'These plugins loaded before Advanced Debug Mode, so their loading was not delayed: Alpha, plugin-b. The load order is fixed now; reload Obsidian to have them delayed too.Reload'
+      'These plugins loaded before Advanced Debug Mode, so their loading was not delayed: Alpha, plugin-b. The load order is fixed now; reload Obsidian to have them delayed too.'
     );
 
-    const fragment = castTo<DocumentFragment>(showNotice.mock.calls[0]?.[0]);
-    fragment.querySelector('button')?.click();
+    expect(getReloadButton(showNotice)?.text).toBe('Reload');
+    await getReloadButton(showNotice)?.onClick();
     await waitForAllAsyncOperations();
     expect(app.plugins.saveConfig).toHaveBeenCalledTimes(2);
     expect(app.commands.executeCommandById).toHaveBeenCalledWith('app:reload');
@@ -297,7 +302,7 @@ describe('PluginLoadDelaysComponent', () => {
     await waitForAllAsyncOperations();
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
     expect(getNoticeText(showNotice)).toBe(
-      'Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.Reload'
+      'Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.'
     );
 
     await pluginSettingsComponent.editAndSave((settings) => {
@@ -407,7 +412,7 @@ describe('PluginLoadDelaysComponent', () => {
 
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
     expect(getNoticeText(showNotice)).toBe(
-      'These plugins loaded before Advanced Debug Mode, so their loading was not measured: Alpha. The load order is fixed now; reload Obsidian to have them measured too.Reload'
+      'These plugins loaded before Advanced Debug Mode, so their loading was not measured: Alpha. The load order is fixed now; reload Obsidian to have them measured too.'
     );
   });
 
@@ -421,7 +426,7 @@ describe('PluginLoadDelaysComponent', () => {
     await waitForAllAsyncOperations();
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
     expect(getNoticeText(showNotice)).toBe(
-      'Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.Plugin load times are measured from now on. Reload Obsidian to measure the startup.Reload'
+      'Plugin load delays are on. They apply to the plugins loaded from now on. Reload Obsidian to delay the startup as well.Plugin load times are measured from now on. Reload Obsidian to measure the startup.'
     );
   });
 
@@ -435,7 +440,7 @@ describe('PluginLoadDelaysComponent', () => {
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
     expect(app.plugins.saveConfig).toHaveBeenCalledOnce();
     expect(getNoticeText(showNotice)).toBe(
-      'These plugins loaded before Advanced Debug Mode, so their loading was not observed: Alpha. The load order is fixed now; reload Obsidian to have them observed too.Reload'
+      'These plugins loaded before Advanced Debug Mode, so their loading was not observed: Alpha. The load order is fixed now; reload Obsidian to have them observed too.'
     );
 
     await app.plugins.loadPlugin('plugin-b');
@@ -452,7 +457,7 @@ describe('PluginLoadDelaysComponent', () => {
     await waitForAllAsyncOperations();
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
     expect(getNoticeText(showNotice)).toBe(
-      'This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.Reload'
+      'This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.'
     );
   });
 
@@ -481,7 +486,7 @@ describe('PluginLoadDelaysComponent', () => {
     await waitForAllAsyncOperations();
     expect(showNotice).toHaveBeenCalledOnce();
     expect(getNoticeText(showNotice)).toBe(
-      'Plugin load times are measured from now on. Reload Obsidian to measure the startup.This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.Reload'
+      'Plugin load times are measured from now on. Reload Obsidian to measure the startup.This plugin loads first from the next start. Reload Obsidian to have it see the other plugins start.'
     );
   });
 
@@ -494,7 +499,7 @@ describe('PluginLoadDelaysComponent', () => {
 
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
     expect(getNoticeText(showNotice)).toBe(
-      'These plugins loaded before Advanced Debug Mode, so their loading was not profiled: Alpha. The load order is fixed now; reload Obsidian to have them profiled too.Reload'
+      'These plugins loaded before Advanced Debug Mode, so their loading was not profiled: Alpha. The load order is fixed now; reload Obsidian to have them profiled too.'
     );
   });
 
@@ -507,7 +512,7 @@ describe('PluginLoadDelaysComponent', () => {
     await waitForAllAsyncOperations();
     expect([...app.plugins.enabledPlugins]).toEqual([OWN_ID, 'plugin-a']);
     expect(getNoticeText(showNotice)).toBe(
-      'The next startup is profiled, from the load of this plugin to layout ready. Reload Obsidian to profile it.Reload'
+      'The next startup is profiled, from the load of this plugin to layout ready. Reload Obsidian to profile it.'
     );
   });
 
@@ -540,7 +545,7 @@ describe('PluginLoadDelaysComponent', () => {
       settings.shouldMeasurePluginLoadTimes = true;
     });
     await waitForAllAsyncOperations();
-    expect(getNoticeText(showNotice)).toBe('Plugin load times are measured from now on. Reload Obsidian to measure the startup.Reload');
+    expect(getNoticeText(showNotice)).toBe('Plugin load times are measured from now on. Reload Obsidian to measure the startup.');
   });
 
   it('should put the original methods back on unload', async () => {

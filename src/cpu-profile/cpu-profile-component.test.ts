@@ -1,8 +1,12 @@
-import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import type {
+  PluginNoticeComponent,
+  PluginNoticeComponentShowNoticeOptions
+} from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type { App } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import { createNoticeButtons } from '@mnaoumov/obsidian-lib/notice-buttons';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import {
@@ -118,9 +122,11 @@ function createHarness(options: HarnessOptions = {}): Harness {
 
   const hide = vi.fn<() => void>();
   const noticeFragments: DocumentFragment[] = [];
-  const showNotice = vi.fn((message: DocumentFragment | string) => {
-    if (typeof message !== 'string') {
-      noticeFragments.push(message);
+  const showNotice = vi.fn((message: DocumentFragment | string, showNoticeOptions?: PluginNoticeComponentShowNoticeOptions) => {
+    if (showNoticeOptions?.buttons) {
+      const fragment = createFragment();
+      fragment.append(message, createNoticeButtons({ buttons: showNoticeOptions.buttons, hideNotice: hide }));
+      noticeFragments.push(fragment);
     }
     return { hide };
   });

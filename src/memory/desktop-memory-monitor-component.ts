@@ -482,18 +482,15 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.pluginNoticeComponent.showNotice(
       createFragment((f) => {
         appendAllocationCulpritNoticeText(f, { culprit, formatBytes, getPluginName: (pluginId) => this.getPluginName(pluginId), windowInMilliseconds });
-        f.createEl('br');
-        f.createEl('button', {}, (button) => {
-          // In a `span`, because a button is a flex box, which drops the space before the name.
-          const label = button.createSpan({ text: 'Disable ' });
-          appendCodeBlock(label, name);
-          button.addEventListener('click', () => {
-            button.disabled = true;
-            invokeAsyncSafely(() => this.disablePlugin(culprit.pluginId, name));
-          });
-        });
       }),
       {
+        buttons: [{
+          onClick: (): Promise<void> => this.disablePlugin(culprit.pluginId, name),
+          text: createFragment((f) => {
+            f.appendText('Disable ');
+            appendCodeBlock(f, name);
+          })
+        }],
         // Kept until closed: the user may be away while the heap grows. Nothing is disabled unless the button is pressed.
         shouldHideOnClick: false
       }

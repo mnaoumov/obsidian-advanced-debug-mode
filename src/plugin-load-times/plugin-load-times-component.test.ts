@@ -202,8 +202,10 @@ describe('PluginLoadTimesComponent', () => {
     expect(component.getPluginLoadTimeStatistics()?.map((plugin) => [plugin.id, plugin.loadTimes.median])).toEqual([['beta', 30], ['alpha', 10]]);
 
     const notice = getNotice(showNotice);
-    expect(notice.textContent).toBe('Layout ready after 2500 ms; 2 plugins loaded in 40 ms.Slowest: Beta (30 ms), Alpha (10 ms).Show all');
-    notice.querySelector('button')?.click();
+    expect(notice.textContent).toBe('Layout ready after 2500 ms; 2 plugins loaded in 40 ms.Slowest: Beta (30 ms), Alpha (10 ms).');
+    const button = showNotice.mock.calls[0]?.[1]?.buttons?.[0];
+    expect(button?.text).toBe('Show all');
+    await button?.onClick();
     expect(mockOpen).toHaveBeenCalledOnce();
   });
 
@@ -233,7 +235,7 @@ describe('PluginLoadTimesComponent', () => {
   it('should leave the slowest line out when no plugin was measured', async () => {
     const { runLayoutReady, showNotice } = await createContext({ historyWriter: null });
     await runLayoutReady();
-    expect(getNotice(showNotice).textContent).toBe('Layout ready after 2500 ms; 0 plugins loaded in 0 ms.Show all');
+    expect(getNotice(showNotice).textContent).toBe('Layout ready after 2500 ms; 0 plugins loaded in 0 ms.');
   });
 
   it('should report nothing while off, after layout ready, or once unloaded', async () => {

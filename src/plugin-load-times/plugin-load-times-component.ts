@@ -211,12 +211,16 @@ export class PluginLoadTimesComponent extends ComponentEx {
     this.latestStartupReport = report;
     this.writeHistory(report);
 
-    this.pluginNoticeComponent.showNotice(createFragment((f) => {
-      f.appendText(
-        `Layout ready after ${formatMilliseconds(report.timeToLayoutReadyInMilliseconds)}; ${String(report.plugins.length)} plugins loaded in ${formatMilliseconds(report.pluginsTotalInMilliseconds)}.`
-      );
-      const slowestPlugins = report.plugins.slice(0, NOTICE_PLUGIN_COUNT);
-      if (slowestPlugins.length > 0) {
+    this.pluginNoticeComponent.showNotice(
+      createFragment((f) => {
+        f.appendText(
+          `Layout ready after ${formatMilliseconds(report.timeToLayoutReadyInMilliseconds)}; ${String(report.plugins.length)} plugins loaded in ${formatMilliseconds(report.pluginsTotalInMilliseconds)}.`
+        );
+        const slowestPlugins = report.plugins.slice(0, NOTICE_PLUGIN_COUNT);
+        if (slowestPlugins.length === 0) {
+          return;
+        }
+
         f.createEl('br');
         f.appendText('Slowest: ');
         for (const [index, plugin] of slowestPlugins.entries()) {
@@ -227,14 +231,16 @@ export class PluginLoadTimesComponent extends ComponentEx {
           f.appendText(` (${formatMilliseconds(plugin.loadTimeInMilliseconds)})`);
         }
         f.appendText('.');
+      }),
+      {
+        buttons: [{
+          onClick: (): void => {
+            this.openReport();
+          },
+          text: 'Show all'
+        }]
       }
-      f.createEl('br');
-      f.createEl('button', { text: 'Show all' }, (button) => {
-        button.addEventListener('click', () => {
-          this.openReport();
-        });
-      });
-    }));
+    );
   }
 
   private writeHistory(report: StartupReport): void {

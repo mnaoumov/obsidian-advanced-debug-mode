@@ -1,4 +1,7 @@
-import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import type {
+  PluginNoticeComponent,
+  PluginNoticeComponentShowNoticeOptions
+} from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type {
   App,
@@ -6,7 +9,11 @@ import type {
 } from 'obsidian';
 import type { Mock } from 'vitest';
 
-import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import { createNoticeButtons } from '@mnaoumov/obsidian-lib/notice-buttons';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
 import { join } from 'node:path';
@@ -676,10 +683,10 @@ describe('DesktopMemoryMonitorComponent', () => {
       await component.writeAllocationProfile('manual');
 
       // The first notice says where the profile is; the second names the culprit.
-      const [fragment, options] = castTo<[DocumentFragment, unknown]>(showNotice.mock.calls[1]);
-      expect(options).toEqual({ shouldHideOnClick: false });
+      const [fragment, options] = castTo<[DocumentFragment, PluginNoticeComponentShowNoticeOptions]>(showNotice.mock.calls[1]);
+      expect(options).toEqual({ buttons: expect.any(Array) as unknown, shouldHideOnClick: false });
       const container = createDiv();
-      container.append(fragment);
+      container.append(fragment, createNoticeButtons({ buttons: options.buttons ?? [], hideNotice: noop }));
       expect(container.textContent).toContain('Busy Plugin allocated 75% (3 MB) of the memory sampled over the last 14 min.');
       expect(disablePluginAndSave).not.toHaveBeenCalled();
 
@@ -689,7 +696,6 @@ describe('DesktopMemoryMonitorComponent', () => {
       button?.click();
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(button?.disabled).toBe(true);
       expect(disablePluginAndSave).toHaveBeenCalledWith('busy-plugin');
       const [disabledFragment] = castTo<[DocumentFragment]>(showNotice.mock.lastCall);
       expect(disabledFragment.textContent).toBe('Disabled Busy Plugin. Turn it back on in Settings -> Community plugins.');
@@ -730,10 +736,9 @@ describe('DesktopMemoryMonitorComponent', () => {
 
       await component.writeAllocationProfile('warning');
 
-      const [fragment] = castTo<[DocumentFragment]>(showNotice.mock.calls[0]);
-      const container = createDiv();
-      container.append(fragment);
-      expect(container.querySelector('button')?.textContent).toBe('Disable gone-plugin');
+      const [, options] = castTo<[DocumentFragment, PluginNoticeComponentShowNoticeOptions]>(showNotice.mock.calls[0]);
+      const buttonsEl = createNoticeButtons({ buttons: options.buttons ?? [], hideNotice: noop });
+      expect(buttonsEl.querySelector('button')?.textContent).toBe('Disable gone-plugin');
       component.unload();
     });
 

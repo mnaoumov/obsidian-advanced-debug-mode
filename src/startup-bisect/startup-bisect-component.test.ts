@@ -81,12 +81,12 @@ let storage: Map<string, unknown>;
 // What `community-plugins.json` holds, as the last `saveConfig` wrote it.
 let savedConfig: string[];
 
-function clickButton(fragment: DocumentFragment, text: string): void {
-  const button = [...fragment.querySelectorAll('button')].find((b) => b.textContent === text);
+async function clickButton(startup: Startup, text: string): Promise<void> {
+  const button = startup.showNotice.mock.calls.at(-1)?.[1]?.buttons?.find((b) => b.text === text);
   if (!button) {
     throw new Error(`No ${text} button`);
   }
-  button.click();
+  await button.onClick();
 }
 
 function createManifest(id: string): PluginManifest {
@@ -150,14 +150,6 @@ function createStartup(options: StartupOptions): Startup {
     },
     showNotice
   };
-}
-
-function getNoticeElement(startup: Startup): DocumentFragment {
-  const message = startup.showNotice.mock.calls.at(-1)?.[0];
-  if (!(message instanceof DocumentFragment)) {
-    throw new TypeError('Expected a fragment notice');
-  }
-  return message;
 }
 
 function getNoticeText(startup: Startup): string {
@@ -266,7 +258,7 @@ describe('StartupBisectComponent', () => {
     const first = createStartup({ enabledPluginIds: ALL_PLUGINS });
     await first.runLayoutReady();
     await first.component.start({ suspectPluginIds: ['alpha', 'beta'], thresholdInMilliseconds: 2000 });
-    clickButton(getNoticeElement(first), 'Cancel bisect');
+    await clickButton(first, 'Cancel bisect');
     await waitForAllAsyncOperations();
 
     expect(first.component.isRunning()).toBe(false);
@@ -284,7 +276,7 @@ describe('StartupBisectComponent', () => {
     const first = createStartup({ enabledPluginIds: ALL_PLUGINS });
     await first.runLayoutReady();
     await first.component.start({ suspectPluginIds: ['alpha', 'beta'], thresholdInMilliseconds: 2000 });
-    clickButton(getNoticeElement(first), 'Reload now');
+    await clickButton(first, 'Reload now');
 
     expect(first.app.commands.executeCommandById).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(RELOAD_DELAY_MS);
