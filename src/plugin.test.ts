@@ -228,7 +228,7 @@ describe('Plugin', () => {
     expect(vi.mocked(CpuProfileComponent).mock.calls[0]?.[0].pluginLoadTimes).toBeDefined();
     expect(castTo<Pick<CpuProfileComponent, 'startStartupProfile'>>(vi.mocked(CpuProfileComponent).mock.results[0]?.value).startStartupProfile).toHaveBeenCalledOnce();
     expect(registerCommandHandlers).toHaveBeenCalledOnce();
-    // The handlers are built lazily by a factory, so build them here.
+    // The handlers are built on demand by a factory, so build them here.
     registerCommandHandlers.mock.calls[0]?.[0]();
     expect(OpenDemoVaultCommandHandler).toHaveBeenCalledOnce();
     // The abort command is the only hotkey-bindable way to reach the shared abort controller, so its

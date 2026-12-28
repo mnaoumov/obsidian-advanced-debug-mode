@@ -379,7 +379,7 @@ describe('LongStackTracesComponentDesktop', () => {
     window.Error.prepareStackTrace = prepareStackTrace;
     const target: StackHolder = {};
     window.Error.captureStackTrace(target);
-    // V8 formats a captured stack lazily, on the first read.
+    // V8 formats a captured stack on demand, on the first read.
     const stack = target.stack;
     expect(prepareStackTrace).toHaveBeenCalledTimes(1);
     expect(Array.isArray(stack)).toBe(true);
