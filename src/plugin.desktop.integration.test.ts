@@ -130,7 +130,7 @@ describe('Desktop Integration', () => {
     expect(result.hasLongStackTrace).toBe(true);
   });
 
-  // The frames are lazy `Error.captureStackTrace` objects, formatted only when an error's stack is read, so this checks that
+  // The frames are deferred `Error.captureStackTrace` objects, formatted only when an error's stack is read, so this checks that
   // the real renderer still prints every scheduling step, and the function that took it.
   it('should name each scheduling step of a callback chain in an error stack', async () => {
     const stack = await evalInObsidian({
