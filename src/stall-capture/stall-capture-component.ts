@@ -189,7 +189,7 @@ export class StallCaptureComponent extends ComponentEx {
     let handle: StallWatchdogHandle;
     try {
       // Installed before `Debugger.enable`, so it hears the `Debugger.scriptParsed` events that name the frames' scripts.
-      const vm = electron.remote.require('vm') as MainProcessVm;
+      const vm = electron.remote.require('node:vm') as MainProcessVm;
       const installStallWatchdog = vm.runInThisContext(STALL_WATCHDOG_SOURCE) as InstallStallWatchdog;
       handle = installStallWatchdog({
         healthFileName: HEALTH_FILE_NAME,

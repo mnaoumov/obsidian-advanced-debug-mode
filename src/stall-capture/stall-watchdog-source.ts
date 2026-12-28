@@ -2,7 +2,7 @@
 //
 // A stall is the renderer's main thread busy for good: nothing it runs can report it, because nothing it runs gets to
 // run. So the watchdog lives in the main process, which `@electron/remote` reaches from the renderer: the renderer
-// evaluates this source there with `remote.require('vm').runInThisContext`, and calls the function it returns once.
+// evaluates this source there with `remote.require('node:vm').runInThisContext`, and calls the function it returns once.
 // Measured on 2026-12-21 in a harness-owned desktop Obsidian: a main-process timer kept firing through an 8 s busy-wait
 // of the renderer, and `Debugger.pause` paused it within 2 ms and named the busy function.
 //
