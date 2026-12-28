@@ -102,7 +102,7 @@ class WindowDebugger implements RendererDebugger {
   }
 
   public async sendCommandsForJson(commands: readonly DebuggerCommand[]): Promise<string> {
-    this.sendCommandsInMainProcess ??= (this.remote.require('vm') as MainProcessVm).runInThisContext(SEND_COMMANDS_SOURCE) as SendCommandsInMainProcess;
+    this.sendCommandsInMainProcess ??= (this.remote.require('node:vm') as MainProcessVm).runInThisContext(SEND_COMMANDS_SOURCE) as SendCommandsInMainProcess;
     return this.sendCommandsInMainProcess(this.electronDebugger, JSON.stringify(commands));
   }
 }

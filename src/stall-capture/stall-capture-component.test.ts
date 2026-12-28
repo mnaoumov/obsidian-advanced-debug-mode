@@ -106,7 +106,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     ipcRenderer: { send },
     remote: {
       getCurrentWebContents: () => WEB_CONTENTS,
-      require: (moduleName: string) => moduleName === 'vm' ? { runInThisContext } : null
+      require: (moduleName: string) => moduleName === 'node:vm' ? { runInThisContext } : null
     }
   };
   const rendererDebugger = createDebugger(options.sendCommand);
