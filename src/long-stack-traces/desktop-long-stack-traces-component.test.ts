@@ -12,6 +12,7 @@ import {
   ensureNonNullable
 } from '@mnaoumov/typescript-lib/type-guards';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
+import { Session } from 'node:inspector/promises';
 import process from 'node:process';
 import { promiseHooks } from 'node:v8';
 import { App } from 'obsidian';
@@ -57,6 +58,16 @@ type SuppressedErrorLikeConstructor = new (error: unknown, suppressed: unknown, 
 
 interface WindowWithSuppressedError {
   readonly SuppressedError?: SuppressedErrorLikeConstructor;
+}
+
+async function collectGarbage(): Promise<void> {
+  const session = new Session();
+  session.connect();
+  try {
+    await session.post('HeapProfiler.collectGarbage');
+  } finally {
+    session.disconnect();
+  }
 }
 
 function createComponent(settingsOverrides?: Partial<PluginSettings>): CreateComponentResult {
@@ -964,6 +975,80 @@ describe('LongStackTracesComponentDesktop', () => {
     component.unload();
   });
 
+  it('should keep only text in a long-lived frame and in the frames it links to', () => {
+    const { component } = createComponent();
+    component.load();
+
+    const grandparentFrame = ensureNonNullable(component.captureStackFrame('grandparent'));
+    component.parentStackFrame = grandparentFrame;
+    const parentFrame = ensureNonNullable(component.captureStackFrame('parent'));
+    component.parentStackFrame = parentFrame;
+    const frame = ensureNonNullable(component.captureLongLivedStackFrame('listener'));
+    component.parentStackFrame = undefined;
+
+    expect(frame.parentStackFrame).toBe(parentFrame);
+    for (const { capture } of [frame, parentFrame, grandparentFrame]) {
+      expect(Object.getOwnPropertyDescriptor(capture, 'stack')?.value).toContain('desktop-long-stack-traces-component.test.ts');
+    }
+
+    component.unload();
+  });
+
+  it('should keep no CallSite objects of a caller-installed Error.prepareStackTrace in a long-lived frame', () => {
+    const { component } = createComponent();
+    component.load();
+
+    window.Error.prepareStackTrace = returnCallSites;
+    const frame = ensureNonNullable(component.captureLongLivedStackFrame('call sites'));
+    Reflect.deleteProperty(window.Error, 'prepareStackTrace');
+
+    expect(frame.capture).toEqual({ stack: undefined });
+
+    component.unload();
+  });
+
+  it.each([
+    ['an attached event listener', (): () => void => {
+      const target = new EventTarget();
+      target.addEventListener('test', noop);
+      return () => {
+        target.dispatchEvent(new Event('test'));
+      };
+    }],
+    ['a running interval', (): () => void => {
+      const intervalId = window.setInterval(noop, 1_000_000);
+      return () => {
+        window.clearInterval(intervalId);
+      };
+    }]
+  ])('should not keep the objects on the stack alive through %s', async (_label, scheduleCallback) => {
+    const { component } = createComponent();
+    component.load();
+
+    class Scheduler {
+      public schedule(): () => void {
+        return scheduleCallback();
+      }
+    }
+
+    function schedule(): [WeakRef<Scheduler>, () => void] {
+      const scheduler = new Scheduler();
+      return [new WeakRef(scheduler), scheduler.schedule()];
+    }
+
+    const [schedulerRef, useCallback] = schedule();
+    // A `WeakRef` keeps its target until the task that made it ends.
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 0);
+    });
+    await collectGarbage();
+
+    expect(schedulerRef.deref()).toBeUndefined();
+
+    useCallback();
+    component.unload();
+  });
+
   it('should stop capturing while the heap is at the warning threshold, and report it once', async () => {
     let usedHeapSize = 90;
     const onHeapCaptureGuardChange = vi.fn();
@@ -980,6 +1065,7 @@ describe('LongStackTracesComponentDesktop', () => {
     component.load();
 
     expect(component.captureStackFrame('paused')).toBeNull();
+    expect(component.captureLongLivedStackFrame('paused')).toBeNull();
     const handler = vi.fn();
     await noopAsync().then(handler);
     expect(handler).toHaveBeenCalledOnce();
