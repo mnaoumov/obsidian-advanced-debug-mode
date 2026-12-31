@@ -13,7 +13,7 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
 This file holds only what every edit here needs. The rest is in `docs/agents/`, which the documentation site does not include. When a line below matches your work, read its file before you start:
 
 1. **`src/long-stack-traces/`, or anything that replaces `Error`, a timer, a `Promise` method or `addEventListener`**: [long-stack-traces.md](docs/agents/long-stack-traces.md)
-2. **`src/dev-tools/`, `scripts/ignore-list-sources.ts`, a DevTools console that names this plugin as a source, or a failed mobile-load check of the build**: [dev-tools.md](docs/agents/dev-tools.md)
+2. **`src/dev-tools/`, `scripts/ignore-list-sources.ts`, a DevTools console that names this plugin as a source, a failed mobile-load check of the build, or a new or renamed module that wraps a native API**: [dev-tools.md](docs/agents/dev-tools.md)
 3. **`src/cpu-profile/`, `src/diagnostics/renderer-debugger.ts`, `src/diagnostics/profiler-lease.ts`, or any other use of `webContents.debugger`**: [cpu-profile.md](docs/agents/cpu-profile.md)
 4. **`src/freeze-monitor/` or `src/freeze-profiler/`, and a test that waits for a freeze**: [freeze-monitor.md](docs/agents/freeze-monitor.md)
 5. **`src/stall-capture/`**: [stall-capture.md](docs/agents/stall-capture.md)
@@ -96,6 +96,6 @@ The reasons and the measurements are in the topic file each rule links.
 1. Every patch, listener and debugger attachment is undone on unload, and an original comes back in place of its wrapper ([long-stack-traces.md](docs/agents/long-stack-traces.md)).
 2. The window has one debugger attachment and one `Profiler` recording. Take them only through `acquireDebuggerAttachment` and the functions of `src/diagnostics/profiler-lease.ts` ([cpu-profile.md](docs/agents/cpu-profile.md)).
 3. Never `require('electron')`: read `win.electron.remote` ([dev-tools.md](docs/agents/dev-tools.md)).
-4. The trails, reports and profiles go through `LogsComponent`, and only files the plugin wrote by itself are ever deleted ([logs-and-reports.md](docs/agents/logs-and-reports.md)).
+4. Every trail, report, profile and snapshot goes into the folder `LogsComponent` gives; the memory monitor and the stall watchdog write there themselves, the watchdog from the main process. Only files the plugin wrote by itself are ever deleted ([logs-and-reports.md](docs/agents/logs-and-reports.md)).
 5. The changed `Error.stackTraceLimit` is never saved ([long-stack-traces.md](docs/agents/long-stack-traces.md)).
 6. Never compare a recorded freeze with the exact length of the probe that caused it ([freeze-monitor.md](docs/agents/freeze-monitor.md)).
