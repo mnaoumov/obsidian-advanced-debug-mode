@@ -52,14 +52,14 @@
     "css-what": "^8.1.0",
     "deepmerge-ts": "^8.0.3",
     "eslint": "$eslint",
-    "glob": "^15.0.11",
+    "glob": "^15.0.20",
     "katex": "^0.19.1",
     "parse5": "^8.1.1",
     "type-fest": "$type-fest",
     "typescript": "$typescript"
   },
   "dependencies": {
-    "@mnaoumov/obsidian-lib": "^15.1.0",
+    "@mnaoumov/obsidian-lib": "^15.3.1",
     "@mnaoumov/typescript-lib": "^4.2.1"
   },
   "devEngines": {
