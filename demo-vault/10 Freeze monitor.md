@@ -33,11 +33,11 @@ On desktop, while the monitor is on, **Name the plugin behind freezes** (on by d
 - **To Obsidian**, or to **Other scripts**, when no plugin's code is on the stack.
 - **To garbage collection**, which runs off any stack. Its time is charged to whoever led the same freeze, and shown apart: `Vault Caretaker 7.4 s, 82% (garbage collection 1.2 s)`. A freeze of garbage collection alone shows as **Garbage collection**.
 
-For each culprit you get the stack it spent the most time in, with function names: that is the "why". Many short freezes count together over the last 60 seconds. Once one culprit has blocked the window for **Notice after blocked seconds** (10 by default) of them, a notice names it, such as `4:25:10 PM: Vault Caretaker blocked the window for 38 of the last 60 s.`, with a **Details** button, an **Open report** button and a **Copy report** button for a bug report. The notice stays until you close it, and never disables anything.
+For each culprit you get the stack it spent the most time in, with function names: that is the "why". Many short freezes count together over the last 60 seconds. Once one culprit has blocked the window for **Notice after blocked seconds** (10 by default) of them, a notice names it, such as `4:25:10 PM: Vault Caretaker blocked the window for 38 of the last 60 s.`, with a **Details** button, an **Open report** button and a **Copy report** button for a bug report. The notice hides by itself after 10 seconds, and never disables anything. It stays while the mouse is over it, and its time does not run while the window is hidden, so you see it when you come back. The details keep what each notice said.
 
 The report is a readable `freeze-report-<time>.md` in the `reports` subfolder of the logs folder ([14 Logs](<./14 Logs.md>)): one file per notice, saved when the notice shows and rewritten as culprits are added to it. So a freeze you did not see happen can still be read, and sent, later. While **Keep logs** is off no report is saved, and the notice has no **Open report** button.
 
-There is only ever one such notice, so a vault left alone does not collect a stack of them. While it is open, each later culprit is added to it: the latest first, a line per culprit with the time and the latest measurement, and how many times it was named when that is more than once. It shows the latest five culprits and counts the rest. The same culprit is named again only after **Notice cooldown** (10 minutes by default), whether the notice is still open or you have closed it.
+There is only ever one such notice, so a vault left alone does not collect a stack of them. While it is open, each later culprit is added to it and starts its 10 seconds again: the latest first, a line per culprit with the time and the latest measurement, and how many times it was named when that is more than once. It shows the latest five culprits and counts the rest. The same culprit is named again only after **Notice cooldown** (10 minutes by default), whether the notice is still open or already hidden.
 
 On desktop each segment that holds freezes is written to `freeze-trail.jsonl` at once, as an `"entryType":"cpu-profile"` line, so a freeze can be read from outside while the window is still blocked. At most one segment's profile every 5 minutes is also saved beside it as a `freeze-profile-<time>.cpuprofile`, which DevTools opens: **Performance**, **Load profile**. The `Show which plugins blocked the window` command opens the details.
 
@@ -128,7 +128,7 @@ The file is removed when the switch goes off, the plugin unloads or the window r
 ## Where it shows
 
 - **The status bar** reads `Freezes: <count>, longest <duration>`. Click it for the history.
-- **The `Show freeze history` command** opens the same history: the latest 100 freezes, newest first.
+- **The `Show freeze history` command** opens the same history: the latest 100 freezes, newest first. Its **Show which plugins blocked the window** button, there while the freeze profiler runs, opens the details that name the plugins.
 - **The `Show which plugins blocked the window` command** opens what the freeze profiler found (desktop only).
 - **On desktop, a trail.** Each freeze is appended to `freeze-trail.jsonl`, one JSON object per line, in the `freezes` subfolder of the logs folder ([14 Logs](<./14 Logs.md>)). A line reads like:
 

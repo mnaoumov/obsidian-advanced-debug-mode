@@ -7,6 +7,7 @@ import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-eve
 import type { App } from 'obsidian';
 import type { Mock } from 'vitest';
 
+import { PluginNoticeMode } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
@@ -73,6 +74,7 @@ interface Harness {
   readonly openFile: Mock<(filePath: string) => Promise<void>>;
   readonly profiles: CpuProfile[];
   readonly rendererDebugger: MockRendererDebugger;
+  readonly setAutoHide: Mock;
   readonly showNotice: Mock;
   readonly write: Mock<(fileName: string, profile: CpuProfile) => string>;
   readonly writeClipboard: Mock<(text: string) => Promise<void>>;
@@ -121,7 +123,8 @@ function createHarness(options: HarnessOptions = {}): Harness {
     sendCommandsForJson: async (commands: readonly DebuggerCommand[]): Promise<string> => JSON.stringify(await Promise.all(commands.map(({ method }) => sendCommand(method))))
   };
 
-  const showNotice = vi.fn(() => ({ hide: vi.fn() }));
+  const setAutoHide = vi.fn();
+  const showNotice = vi.fn(() => ({ containerEl: createDiv(), hide: vi.fn(), setAutoHide }));
   const write = vi.fn<(fileName: string, profile: CpuProfile) => string>((fileName) => `/tmp/${fileName}`);
   const writeClipboard = vi.fn<(text: string) => Promise<void>>(() => noopAsync());
   const appendedLines: string[] = [];
@@ -156,7 +159,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     ...(options.writer !== 'default' && { writer: options.writer === undefined ? { write, writeReport } : options.writer })
   });
 
-  return { appendedLines, component, openFile, profiles, rendererDebugger, showNotice, write, writeClipboard, writeReport };
+  return { appendedLines, component, openFile, profiles, rendererDebugger, setAutoHide, showNotice, write, writeClipboard, writeReport };
 }
 
 function getCommandResult(method: string, profiles: CpuProfile[]): unknown {
@@ -215,7 +218,7 @@ describe('FreezeProfilerComponent', () => {
     expect(showNotice).toHaveBeenCalledOnce();
     expect(getNoticeFragment(showNotice).textContent).toContain('Blocky blocked the window for 0.5 of the last 60 s.');
     expect(getNoticeFragment(showNotice).querySelector('code')?.textContent).toBe('Blocky');
-    expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { buttons: expect.any(Array) as unknown, onHide: expect.any(Function) as unknown, shouldHideOnClick: false }]);
+    expect(showNotice.mock.calls[0]).toEqual([expect.anything(), { buttons: expect.any(Array) as unknown, mode: PluginNoticeMode.Separate, onHide: expect.any(Function) as unknown }]);
 
     // An idle segment adds nothing but its cost.
     await vi.advanceTimersByTimeAsync(SEGMENT);
@@ -243,21 +246,31 @@ describe('FreezeProfilerComponent', () => {
     await vi.advanceTimersByTimeAsync(0);
   });
 
-  it('should add later culprits to the open notice, and show a new one once it is closed', async () => {
-    const { component, profiles, showNotice } = createHarness({ settings: { freezeNoticeCooldownInMinutes: 0 } });
+  it('should add later culprits to the open notice, starting its time again, and show a new one once it is hidden', async () => {
+    const { component, profiles, setAutoHide, showNotice } = createHarness({ settings: { freezeNoticeCooldownInMinutes: 0 } });
     profiles.push(BUSY_PROFILE, OTHER_BUSY_PROFILE);
     component.load();
-    await vi.advanceTimersByTimeAsync(SEGMENT * 2);
+    await vi.advanceTimersByTimeAsync(SEGMENT);
+    expect(setAutoHide).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(showNotice).toHaveBeenCalledOnce();
+    expect(setAutoHide).toHaveBeenCalledExactlyOnceWith(10_000);
     const lines = [...(getNoticeFragment(showNotice).firstElementChild?.children ?? [])].map((line) => line.textContent);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain('other blocked the window for 2.5 of the last 60 s.');
     expect(lines[1]).toContain('Blocky blocked the window for 0.5 of the last 60 s.');
 
-    await castTo<PluginNoticeComponentShowNoticeOptions>(showNotice.mock.calls[0]?.[1]).onHide?.({ isCloseButtonClicked: true, isUserAction: true });
+    await castTo<PluginNoticeComponentShowNoticeOptions>(showNotice.mock.calls[0]?.[1]).onHide?.({ isCloseButtonClicked: false, isUserAction: false });
     profiles.push(OTHER_BUSY_PROFILE);
     await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(showNotice).toHaveBeenCalledTimes(2);
+
+    // The details keep the lines of the hidden notice beside those of the new one.
+    const historyEl = createDiv();
+    component.renderNoticeHistory(historyEl);
+    expect(historyEl.childElementCount).toBe(2);
+    expect(historyEl.firstElementChild?.textContent).toContain('Named 2 times since');
+    expect(historyEl.lastElementChild?.textContent).toContain('Blocky blocked the window for 0.5 of the last 60 s.');
     component.unload();
   });
 

@@ -21,6 +21,7 @@ import { FreezeProfileModal } from './freeze-profile-modal.ts';
 
 interface OpenModalParams {
   readonly isRunning?: boolean;
+  readonly noticeLines?: readonly string[];
   readonly overhead?: FreezeProfilerOverhead;
   readonly records?: readonly FreezeProfileRecord[];
   readonly totals?: BlockedTimeTotals;
@@ -68,7 +69,12 @@ function openModal(params: OpenModalParams = {}): OpenedModal {
       getRecords: () => params.records ?? [],
       getTotals: () => params.totals ?? { blockedTimeInMilliseconds: 0, culprits: [] },
       getWindowInMilliseconds: () => 60_000,
-      isRunning: () => params.isRunning ?? true
+      isRunning: () => params.isRunning ?? true,
+      renderNoticeHistory: (containerEl: HTMLElement): void => {
+        for (const text of params.noticeLines ?? []) {
+          containerEl.createDiv({ text });
+        }
+      }
     })
   });
   modal.onOpen();
@@ -81,6 +87,14 @@ describe('FreezeProfileModal', () => {
     expect(openModal({ isRunning: false }).modal.contentEl.textContent).toContain('The freeze profiler is not running');
     expect(openModal().modal.contentEl.querySelector('ul')).toBeNull();
     expect(openModal().modal.contentEl.textContent).toContain('0.00% of the time');
+  });
+
+  it('should keep what the notices said, once there was one', () => {
+    expect(openModal().modal.contentEl.textContent).not.toContain('Named in a notice');
+
+    const { contentEl } = openModal({ noticeLines: ['Blocky blocked the window'] }).modal;
+    expect(contentEl.textContent).toContain('Named in a notice since the plugin loaded:');
+    expect(contentEl.querySelector('.advanced-debug-mode-freeze-notices')?.textContent).toBe('Blocky blocked the window');
   });
 
   it('should list the totals, the cost and each segment with its stacks', () => {

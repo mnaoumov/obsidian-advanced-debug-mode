@@ -77,7 +77,7 @@ const PERCENT = 100;
 const ROUNDING_FACTOR = 10;
 
 /**
- * What the one open notice says: a line per culprit, so blocking that goes on while nobody is there adds to the notice
+ * What the one open notice says, and what the details keep of every notice: a line per culprit, so blocking that goes on while nobody is there adds to the notice
  * instead of stacking new ones.
  */
 export class BlockedNoticeLog {

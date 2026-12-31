@@ -1,7 +1,15 @@
 import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
-import type { App } from 'obsidian';
+import type {
+  App,
+  Notice
+} from 'obsidian';
 
+import {
+  AUTO_HIDE_NOTICE_DURATION_IN_MILLISECONDS,
+  setNoticeAutoHide
+} from '@mnaoumov/obsidian-lib/auto-hide-notice';
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
+import { PluginNoticeMode } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 
 import type { CpuProfile } from '../cpu-profile/cpu-profile.ts';
@@ -83,6 +91,7 @@ interface FreezeProfilerComponentConstructorParams {
 interface OpenBlockedNotice {
   readonly linesEl: HTMLElement;
   readonly log: BlockedNoticeLog;
+  readonly notice: Notice;
   readonly reportFileName: string;
 }
 
@@ -102,8 +111,9 @@ const WINDOW_IN_MILLISECONDS = 60_000;
  * Runs a sampling CPU profile all the time, in short segments, while the freeze monitor is on. Each segment that holds
  * freezes is charged to the plugins whose code ran, written to the freeze trail at once, and kept for the details. When
  * one culprit has blocked the window for long enough over the last minute, a notice names it, at most once per cooldown.
- * There is one notice: while it is open, each later culprit is added to it. The
- * notice's report is saved as a file, one per notice, rewritten as culprits are added. It never disables anything.
+ * There is one notice: it hides by itself, and while it is open, each later culprit is added to it and starts its time
+ * again. What the notices said stays in the details. The notice's report is saved as a file, one per notice, rewritten as
+ * culprits are added. It never disables anything.
  */
 export class FreezeProfilerComponent extends ComponentEx {
   private readonly app: App;
@@ -114,8 +124,10 @@ export class FreezeProfilerComponent extends ComponentEx {
   private lastSaveTimestamp = -Infinity;
   private readonly logsComponent: LogsComponent;
   private readonly noticeCooldown: NoticeCooldown;
+  // What every notice so far said, for the details: a notice hides by itself, so it can go unread.
+  private readonly noticeHistory = new BlockedNoticeLog();
   private readonly now: () => number;
-  // The notice on screen, or `null` once it is closed.
+  // The notice on screen, or `null` once it is hidden.
   private openNotice: null | OpenBlockedNotice = null;
   private overhead: FreezeProfilerOverhead = {
     ownTimeInMilliseconds: 0,
@@ -220,6 +232,15 @@ export class FreezeProfilerComponent extends ComponentEx {
     new FreezeProfileModal({ app: this.app, freezeProfilerComponent: this }).open();
   }
 
+  /**
+   * Renders what the notices so far said, a line per culprit, the latest first. Renders nothing before the first notice.
+   *
+   * @param containerEl - The element the lines go in.
+   */
+  public renderNoticeHistory(containerEl: HTMLElement): void {
+    this.renderLines(containerEl, this.noticeHistory);
+  }
+
   private getReport(): string {
     return formatFreezeProfileReport(this.getTotals(), WINDOW_IN_MILLISECONDS, this.records, (pluginId) => this.getPluginName(pluginId));
   }
@@ -289,8 +310,8 @@ export class FreezeProfilerComponent extends ComponentEx {
     }
   }
 
-  private renderOpenNotice({ linesEl, log }: OpenBlockedNotice): void {
-    log.renderLines(linesEl, WINDOW_IN_MILLISECONDS, (pluginId) => this.getPluginName(pluginId));
+  private renderLines(containerEl: HTMLElement, log: BlockedNoticeLog): void {
+    log.renderLines(containerEl, WINDOW_IN_MILLISECONDS, (pluginId) => this.getPluginName(pluginId));
   }
 
   private save(segment: ProfileSegment): null | string {
@@ -322,21 +343,25 @@ export class FreezeProfilerComponent extends ComponentEx {
   }
 
   private showBlockedNotice(top: BlockedTimeTotal): void {
+    this.noticeHistory.add(top, this.now());
     if (this.openNotice) {
       this.openNotice.log.add(top, this.now());
-      this.renderOpenNotice(this.openNotice);
+      this.renderLines(this.openNotice.linesEl, this.openNotice.log);
       this.saveReport(this.openNotice.reportFileName);
+      // The added line gets the whole time, however little the notice had left.
+      setNoticeAutoHide(this.openNotice.notice, AUTO_HIDE_NOTICE_DURATION_IN_MILLISECONDS);
       return;
     }
 
-    const openNotice: OpenBlockedNotice = { linesEl: createDiv(), log: new BlockedNoticeLog(), reportFileName: getFreezeReportFileName(this.now()) };
-    openNotice.log.add(top, this.now());
-    this.renderOpenNotice(openNotice);
-    this.openNotice = openNotice;
-    const reportFilePath = this.saveReport(openNotice.reportFileName);
-    this.pluginNoticeComponent.showNotice(
+    const linesEl = createDiv();
+    const log = new BlockedNoticeLog();
+    const reportFileName = getFreezeReportFileName(this.now());
+    log.add(top, this.now());
+    this.renderLines(linesEl, log);
+    const reportFilePath = this.saveReport(reportFileName);
+    const notice = this.pluginNoticeComponent.showNotice(
       createFragment((f) => {
-        f.append(openNotice.linesEl);
+        f.append(linesEl);
       }),
       {
         // None of them hides the notice, so the others stay in reach.
@@ -359,12 +384,13 @@ export class FreezeProfilerComponent extends ComponentEx {
             text: 'Copy report'
           }
         ],
+        // No other notice of the plugin replaces it.
+        mode: PluginNoticeMode.Separate,
         onHide: () => {
           this.openNotice = null;
-        },
-        // Kept until closed: the user may be away while the window is blocked.
-        shouldHideOnClick: false
+        }
       }
     );
+    this.openNotice = { linesEl, log, notice, reportFileName };
   }
 }

@@ -3,9 +3,11 @@ import { App } from 'obsidian';
 import {
   describe,
   expect,
-  it
+  it,
+  vi
 } from 'vitest';
 
+import type { FreezeProfilerComponent } from '../freeze-profiler/freeze-profiler-component.ts';
 import type { FreezeMonitorComponent } from './freeze-monitor-component.ts';
 import type { FreezeRecord } from './freeze-monitor.ts';
 
@@ -17,6 +19,7 @@ import {
 
 interface OpenModalParams {
   readonly entryTypes: readonly FreezeEntryType[];
+  readonly freezeProfiler?: FreezeProfilerComponent;
   readonly records: readonly FreezeRecord[];
   readonly trailFilePath: null | string;
 }
@@ -34,6 +37,7 @@ function openModal(params: OpenModalParams): FreezeHistoryModal {
   const modal = new FreezeHistoryModal({
     app: new App(),
     freezeMonitorComponent: castTo<FreezeMonitorComponent>({
+      getFreezeProfiler: () => params.freezeProfiler ?? null,
       getHistory: () => params.records,
       getObservedEntryTypes: () => params.entryTypes,
       getPluginName: (pluginId: string) => pluginId === 'known' ? 'Known' : null,
@@ -67,6 +71,15 @@ describe('FreezeHistoryModal', () => {
 
     const framesOnly = openModal({ entryTypes: [FreezeEntryType.LongAnimationFrame], records: [], trailFilePath: null });
     expect(framesOnly.contentEl.textContent).not.toContain('hidden window');
+  });
+
+  it('should open the freeze profiler\'s details, which name the plugins, only while it runs', () => {
+    const openDetails = vi.fn();
+    const running = openModal({ entryTypes: [], freezeProfiler: castTo<FreezeProfilerComponent>({ openDetails }), records: [], trailFilePath: null });
+    running.contentEl.querySelector('button')?.click();
+    expect(openDetails).toHaveBeenCalledOnce();
+
+    expect(openModal({ entryTypes: [], records: [], trailFilePath: null }).contentEl.querySelector('button')).toBeNull();
   });
 
   it('should list the freezes newest first, with their attribution', () => {
