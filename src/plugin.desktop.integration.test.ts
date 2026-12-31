@@ -244,7 +244,7 @@ describe('Desktop Integration', () => {
       callback() {
         const error = new AggregateError([new Error('first child'), new TypeError('second child')], 'aggregate message');
         return {
-          childMessages: Array.isArray(error.errors) ? error.errors.map((child: unknown) => (child as Error).message) : null,
+          childMessages: Array.isArray(error.errors) ? error.errors.map((child) => (child as Error).message) : null,
           isAggregateError: error instanceof AggregateError,
           // A native `AggregateError` inherits from the native `Error`; the patched one inherits from the native `AggregateError`.
           isPatched: Object.getPrototypeOf(AggregateError) !== Error,

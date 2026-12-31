@@ -350,7 +350,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   }
 
   private invokeSnapshot(): void {
-    this.takeHeapSnapshot('critical').catch((error: unknown) => {
+    this.takeHeapSnapshot('critical').catch((error) => {
       console.error('Could not write the heap snapshot', { error });
     });
   }
@@ -506,7 +506,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
 
     client.startSampling().then(() => {
       if (!this._loaded) {
-        client.stopSampling().catch((error: unknown) => {
+        client.stopSampling().catch((error) => {
           console.error('Could not stop the allocation sampler', { error });
         });
         return;
@@ -514,7 +514,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
 
       this.isSamplingAllocations = true;
       this.samplingStartedAt = this.now();
-    }).catch((error: unknown) => {
+    }).catch((error) => {
       console.error('Could not start the allocation sampler', { error });
     });
 
@@ -524,7 +524,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       }
 
       this.isSamplingAllocations = false;
-      client.stopSampling().catch((error: unknown) => {
+      client.stopSampling().catch((error) => {
         console.error('Could not stop the allocation sampler', { error });
       });
     });

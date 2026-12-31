@@ -833,7 +833,7 @@ describe('LongStackTracesComponentDesktop', () => {
     const { component } = createComponent();
     component.load();
 
-    const result = await Promise.reject(new Error('err')).catch((error: unknown) => (error as Error).message);
+    const result = await Promise.reject(new Error('err')).catch((error) => (error as Error).message);
     expect(result).toBe('err');
 
     component.unload();
