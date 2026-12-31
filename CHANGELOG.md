@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 2.0.0
+
+This release has 1 breaking change, 2 new features, 3 fixes and 1 documentation change. 8 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### Breaking changes
+
+- **logs:** keep the logs in one folder with readable freeze reports, limits and an off switch
+  - the logs are now in `obsidian-advanced-debug-mode/<vault name>-<vault id>` under the system temp folder, in a subfolder per kind, and `health.json` moves with them. The `Diagnostics folder` setting is gone. Nothing is moved: the old folder stays as it is until you delete it.
+
+### New
+
+- **freeze-profiler:** hide the blocked-window notice by itself
+- **freeze-monitor:** record freezes of a hidden window from a heartbeat on desktop
+
+### Fixed
+
+- **long-stack-traces:** stop event listeners from keeping old plugin instances in memory
+- **notices:** keep notice buttons apart and their labels whole
+- **long-stack-traces:** let listeners added while the feature is on be removed after it is off
+
+### Documentation
+
+- add .env.example with every key of .env
+
 ## 1.21.0
 
 This release has 1 new feature, 3 fixes and 1 improvement. 5 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.

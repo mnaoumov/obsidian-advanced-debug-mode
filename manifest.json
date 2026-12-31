@@ -6,6 +6,6 @@
   "id": "advanced-debug-mode",
   "isDesktopOnly": false,
   "name": "Advanced Debug Mode",
-  "version": "1.21.0",
+  "version": "2.0.0",
   "minAppVersion": "1.16.2"
 }
