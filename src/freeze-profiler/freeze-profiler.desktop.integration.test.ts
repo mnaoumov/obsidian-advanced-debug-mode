@@ -50,8 +50,12 @@ interface ProfileTrailLine {
   readonly unrecordedGapInMilliseconds: number;
 }
 
+// How long the library shows a notice that hides by itself.
+const NOTICE_DURATION_IN_MILLISECONDS = 10_000;
 const PROBE_ID = 'advanced-debug-mode-freeze-profiler-probe';
 const PROBE_NAME = 'Freeze profiler probe';
+// Late enough to tell a renewed notice from one that is not, early enough for a busy machine.
+const RENEWAL_DELAY_IN_MILLISECONDS = 4000;
 // A segment is 10 s, so a line can take that long and more on a busy machine.
 const SEGMENT_TIMEOUT_IN_MILLISECONDS = 60_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 180_000;
@@ -205,6 +209,32 @@ describe('Freeze profiler', () => {
     await enableAdvancedDebugMode({ freezeNoticeBlockedSeconds: 2, freezeNoticeCooldownInMinutes: 0.01, shouldMonitorFreezes: true });
     await installProbe('this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 300; while (performance.now() < end) {} }, 400));');
 
+    // A segment lasts as long as the notice stays, so the mouse over it keeps it open for the next ones.
+    await pollInObsidian({
+      poll: pollNoticeTexts,
+      timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS,
+      until: (texts) => texts.some((text) => text.includes('blocked the window for'))
+    });
+    await evalInObsidian({
+      async callback({ lib: { hoverElement, waitUntil } }): Promise<void> {
+        const noticeEl = [...document.querySelectorAll<HTMLElement>('.notice')].find((element) => element.textContent.includes('blocked the window for'));
+        if (!noticeEl) {
+          throw new Error('The notice hid before the mouse reached it');
+        }
+        // Obsidian slides a new notice in, and a hover during the slide misses it.
+        let lastLeft = NaN;
+        await waitUntil({
+          message: 'the notice finishes sliding in',
+          predicate: () => {
+            const { left } = noticeEl.getBoundingClientRect();
+            const isSettled = left === lastLeft;
+            lastLeft = left;
+            return isSettled;
+          }
+        });
+        await hoverElement({ element: noticeEl });
+      }
+    });
     const notices = await pollInObsidian({
       poll: pollNoticeTexts,
       timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS * 2,
@@ -213,6 +243,66 @@ describe('Freeze profiler', () => {
     const blockedNotices = notices.filter((text) => text.includes('blocked the window for'));
     expect(blockedNotices).toHaveLength(1);
     expect(blockedNotices[0]?.split('blocked the window for')).toHaveLength(2);
+
+    // The mouse would otherwise hold the notices of the next tests open.
+    await evalInObsidian({
+      async callback({ lib: { unhoverElement } }): Promise<void> {
+        const noticeEl = document.querySelector<HTMLElement>('.notice');
+        if (noticeEl) {
+          await unhoverElement({ element: noticeEl });
+        }
+      }
+    });
+  });
+
+  it('should hide the notice by itself, start its time again at a second freeze, and keep what it said', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+    // The probe blocks longer than anything else in the test vault, so nothing else names a culprit once it is off.
+    await enableAdvancedDebugMode({
+      cpuProfileDurationInSeconds: 1,
+      freezeNoticeBlockedSeconds: 1,
+      freezeNoticeCooldownInMinutes: 0.01,
+      freezeThresholdInMilliseconds: 400,
+      shouldMonitorFreezes: true
+    });
+    await installProbe('this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 500; while (performance.now() < end) {} }, 700));');
+
+    await pollInObsidian({
+      poll: pollNoticeTexts,
+      timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS,
+      until: (texts) => texts.some((text) => text.includes('blocked the window for'))
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, RENEWAL_DELAY_IN_MILLISECONDS);
+    });
+    // A recording made by hand ends the segment early, so the second freeze comes well within the notice's time.
+    await evalInObsidian({
+      async callback({ app, probeId }): Promise<void> {
+        app.commands.executeCommandById('advanced-debug-mode:record-cpu-profile');
+        await app.plugins.disablePlugin(probeId);
+      },
+      input: { probeId: PROBE_ID }
+    });
+    await pollInObsidian({
+      poll: pollNoticeTexts,
+      until: (texts) => texts.some((text) => text.includes('Named 2 times since'))
+    });
+    const renewedAt = performance.now();
+    await pollInObsidian({
+      poll: pollNoticeTexts,
+      timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS,
+      until: (texts) => texts.every((text) => !text.includes('blocked the window for'))
+    });
+    // Not renewed, it would have hidden about 6 s after the second freeze.
+    expect(performance.now() - renewedAt).toBeGreaterThan(NOTICE_DURATION_IN_MILLISECONDS - 2000);
+
+    const noticeHistory = await evalInObsidian({
+      callback({ app }): string {
+        app.commands.executeCommandById('advanced-debug-mode:show-freeze-profile');
+        return document.querySelector('.advanced-debug-mode-freeze-notices')?.textContent ?? '';
+      }
+    });
+    expect(noticeHistory).toContain(`${PROBE_NAME} blocked the window for`);
+    expect(noticeHistory).toContain('Named 2 times since');
   });
 
   it('should show the garbage collection of a plugin that only allocates', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {

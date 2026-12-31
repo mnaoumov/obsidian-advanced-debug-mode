@@ -515,7 +515,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           }
         }),
         this.settingEx({
-          desc: 'Show a notice once one plugin, Obsidian or garbage collection has blocked the window for this many seconds of the last 60. Many short freezes count together. The notice stays until you close it, and later culprits are added to it. Its report is saved in the logs folder, and Open report opens it. Nothing is ever disabled.',
+          desc: 'Show a notice once one plugin, Obsidian or garbage collection has blocked the window for this many seconds of the last 60. Many short freezes count together. The notice hides by itself after 10 seconds. A culprit named while it is open is added to it and starts its time again, and the details keep what it said. Its report is saved in the logs folder, and Open report opens it. Nothing is ever disabled.',
           disabled: () => isOff() || Platform.isMobile,
           name: 'Notice after blocked seconds',
           render: (setting) => {

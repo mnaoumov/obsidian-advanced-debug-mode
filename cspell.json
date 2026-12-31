@@ -43,6 +43,7 @@
     "statfs",
     "templater",
     "tsbuildinfo",
+    "unhover",
     "unnumber",
     "unstub",
     "unvalidated",

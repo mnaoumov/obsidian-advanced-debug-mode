@@ -56,6 +56,13 @@ export class FreezeProfileModal extends Modal {
       }
     }
 
+    const noticeHistoryEl = createDiv({ cls: 'advanced-debug-mode-freeze-notices' });
+    component.renderNoticeHistory(noticeHistoryEl);
+    if (noticeHistoryEl.childElementCount > 0) {
+      contentEl.createEl('p', { text: 'Named in a notice since the plugin loaded:' });
+      contentEl.append(noticeHistoryEl);
+    }
+
     contentEl.createEl('p', {
       text: 'Each blocked sample is charged to the innermost plugin on its stack, so a plugin that only wraps another one\'s function is not charged for it. Garbage collection runs off any stack, so it is charged to the culprit that led the same freeze. The stack under each culprit is where it spent the most time, innermost frame first.'
     });

@@ -59,6 +59,15 @@ export class FreezeHistoryModal extends Modal {
       appendCodeBlock(trailParagraph, trailFilePath);
     }
 
+    const freezeProfiler = this.freezeMonitorComponent.getFreezeProfiler();
+    if (freezeProfiler) {
+      contentEl.createEl('button', { text: 'Show which plugins blocked the window' }, (button) => {
+        button.addEventListener('click', () => {
+          freezeProfiler.openDetails();
+        });
+      });
+    }
+
     const records = this.freezeMonitorComponent.getHistory();
     if (records.length === 0) {
       contentEl.createEl('p', { text: 'No freezes yet.' });
