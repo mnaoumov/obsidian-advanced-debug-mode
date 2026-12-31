@@ -39,8 +39,7 @@ import {
   getHeapSnapshotFileName,
   getHeapUsageInPercent,
   getMemoryLevel,
-  hasEnoughDiskSpaceForSnapshot,
-  hasEnoughHeapHeadroomForSnapshot,
+  getSnapshotRefusal,
   MEMORY_TRAIL_FILE_NAME,
   MemoryHistory,
   MemoryLevel
@@ -56,6 +55,8 @@ interface DesktopMemoryMonitorComponentConstructorParams {
   readonly addStatusBarItem: () => HTMLElement;
   readonly app: App;
   readonly fs: NodeFs;
+  // `null` where the system does not say.
+  readonly getFreeMemoryInBytes: () => null | number;
   readonly getResidentSetSizeInBytes: () => number;
   // `null` where the sampling heap profiler cannot be reached.
   readonly heapProfilerClient: HeapProfilerClient | null;
@@ -100,6 +101,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
   private readonly app: App;
   private readonly commandActivityTracker: CommandActivityTracker;
   private readonly fs: NodeFs;
+  private readonly getFreeMemoryInBytes: () => null | number;
   private readonly getResidentSetSizeInBytes: () => number;
   private readonly heapProfilerClient: HeapProfilerClient | null;
   private readonly history = new MemoryHistory(HISTORY_CAPACITY);
@@ -126,6 +128,7 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
     this.addStatusBarItem = params.addStatusBarItem;
     this.app = params.app;
     this.fs = params.fs;
+    this.getFreeMemoryInBytes = params.getFreeMemoryInBytes;
     this.getResidentSetSizeInBytes = params.getResidentSetSizeInBytes;
     this.heapProfilerClient = params.heapProfilerClient;
     this.logsFolder = params.logsFolder;
@@ -213,26 +216,22 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
 
   public async takeHeapSnapshot(reason: string): Promise<null | string> {
     const folder = this.logsFolder;
-    const usedHeapBytes = this.v8.getHeapStatistics().used_heap_size;
-    let freeBytes: number;
+    let freeDiskBytes: number;
     try {
       this.fs.mkdirSync(folder, { recursive: true });
       const fsStats = this.fs.statfsSync(folder);
-      freeBytes = fsStats.bavail * fsStats.bsize;
+      freeDiskBytes = fsStats.bavail * fsStats.bsize;
     } catch (error) {
       console.error('Could not prepare the heap snapshot folder', { error, folder });
       this.pluginNoticeComponent.showNotice(`Could not prepare the heap snapshot folder ${folder}. See the console.`);
       return null;
     }
 
-    const heapLimitBytes = this.v8.getHeapStatistics().heap_size_limit;
-    if (!hasEnoughHeapHeadroomForSnapshot(heapLimitBytes, usedHeapBytes)) {
-      // Writing the snapshot takes about the used heap again, so at this point it is what runs the renderer out of memory.
-      const headroom = formatBytes(heapLimitBytes - usedHeapBytes);
-      this.appendTrail(this.readSample(), `snapshot skipped: heap headroom ${headroom} is below the used heap ${formatBytes(usedHeapBytes)}`);
-      this.pluginNoticeComponent.showNotice(
-        `Heap snapshot skipped: only ${headroom} of heap headroom is left, and writing a snapshot of ${formatBytes(usedHeapBytes)} takes about that much again.${this.isSamplingAllocations ? ' Writing an allocation profile instead.' : ''}`
-      );
+    const liveHeapBytes = await this.getLiveHeapInBytes();
+    const refusal = getSnapshotRefusal({ freeDiskBytes, freeMemoryBytes: this.getFreeMemoryInBytes(), liveHeapBytes });
+    if (refusal !== null) {
+      this.appendTrail(this.readSample(), `snapshot skipped: ${refusal}`);
+      this.pluginNoticeComponent.showNotice(`Heap snapshot skipped: ${refusal}.${this.isSamplingAllocations ? ' Writing an allocation profile instead.' : ''}`);
       if (this.isSamplingAllocations) {
         await this.writeAllocationProfile(reason);
       }
@@ -240,15 +239,8 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       return null;
     }
 
-    if (!hasEnoughDiskSpaceForSnapshot(freeBytes, usedHeapBytes)) {
-      this.pluginNoticeComponent.showNotice(
-        `Heap snapshot skipped: ${formatBytes(freeBytes)} free in ${folder}, with ${formatBytes(usedHeapBytes)} of heap to write.`
-      );
-      return null;
-    }
-
     const filePath = this.path.join(folder, getHeapSnapshotFileName(this.now(), reason));
-    this.pluginNoticeComponent.showNotice(`Writing a heap snapshot of ${formatBytes(usedHeapBytes)}. Obsidian stops responding until it is done.`);
+    this.pluginNoticeComponent.showNotice(`Writing a heap snapshot of ${formatBytes(liveHeapBytes)}. Obsidian stops responding until it is done.`);
     await setTimeoutAsync(PAINT_DELAY_IN_MILLISECONDS);
     const writtenPath = this.v8.writeHeapSnapshot(filePath);
     this.appendTrail(this.readSample(), `snapshot ${writtenPath}`);
@@ -339,6 +331,18 @@ export class DesktopMemoryMonitorComponent extends MonkeyAroundComponent {
       appendCodeBlock(f, name);
       f.appendText('. Turn it back on in Settings -> Community plugins.');
     }));
+  }
+
+  // The heap without its garbage, which is what a snapshot describes. A heap that churns holds gigabytes of it. Taking a
+  // snapshot starts with the same collection, so this one adds no risk.
+  private async getLiveHeapInBytes(): Promise<number> {
+    try {
+      await this.heapProfilerClient?.collectGarbage();
+    } catch (error) {
+      console.warn('Could not collect garbage before the heap snapshot, so the garbage counts as heap', { error });
+    }
+
+    return this.v8.getHeapStatistics().used_heap_size;
   }
 
   private getPluginName(pluginId: string): null | string {

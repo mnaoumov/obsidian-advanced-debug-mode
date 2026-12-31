@@ -79,7 +79,7 @@ See [08 Memory troubleshooting](<./08 Memory troubleshooting.md>). Desktop only,
 - `memoryCriticalThresholdInPercent`
   - the share of the heap limit that shows a crash warning and can write a snapshot (90 by default).
 - `shouldWriteHeapSnapshotOnCritical`
-  - whether the critical threshold writes a heap snapshot, once per session, when the heap has headroom for it and the logs are kept (off by default).
+  - whether the critical threshold writes a heap snapshot, once per session, when the snapshot fits and the logs are kept (off by default).
 - `shouldSampleAllocations`
   - whether Chromium's sampling heap profiler runs, and writes an allocation profile at the thresholds, in place of a snapshot that does not fit and on command (off by default).
 

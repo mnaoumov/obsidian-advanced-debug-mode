@@ -721,9 +721,9 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }),
         this.settingEx({
           desc: createFragment((f) => {
-            f.appendText('Write a heap snapshot the first time in a session that the heap reaches the critical threshold, when the disk has room for it and Keep logs is on.');
+            f.appendText('Write a heap snapshot the first time in a session that the heap reaches the critical threshold, when Keep logs is on, the heap without its garbage is at most 1 GB, and the machine has the memory and the disk space for it.');
             f.createEl('br');
-            f.appendText('⚠️ Obsidian stops responding while the snapshot is written, and writing it takes memory too.');
+            f.appendText('⚠️ Obsidian stops responding while the snapshot is written, and writing it can take 20 times the memory of the heap.');
           }),
           disabled: isOff,
           name: 'Heap snapshot at the critical threshold',

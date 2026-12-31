@@ -9,7 +9,7 @@ When Obsidian's window suddenly goes blank, white or grey, while DevTools says i
 - **A status bar readout** of the used heap against its limit, such as `Heap 1.20 GB / 4.00 GB (30%)`. It turns yellow at the warning threshold and red at the critical one. Click it for the history.
 - **A trail that survives a crash.** Every sample is appended to `memory-trail.jsonl`, one JSON object per line, together with the last command and what the vault went through since the previous sample (see **Reading the trail** below). The line is written synchronously, so the minutes before a crash are on disk when the window goes blank. Past its size limit the file is renamed to `memory-trail.jsonl.1` and started again.
 - **A warning** at the warning threshold (70% by default): a notice, and a console message with the heap spaces by size, the heap growth per minute and the last command.
-- **A heap snapshot at the critical threshold** (90% by default), when you turn that on: written once per session, only when the disk has room for twice the used heap plus 512 MB, and only when the heap has headroom for the used heap again. Writing a snapshot takes about that much heap, so without that headroom the snapshot is what crashes the renderer: the trail then says the snapshot was skipped, and why.
+- **A heap snapshot at the critical threshold** (90% by default), when you turn that on: written once per session, and only when it fits (see **When a snapshot is skipped** below).
 - **An allocation sampler**, when you turn on **Sample allocations**. It keeps Chromium's sampling heap profiler running, garbage included, and writes what it recorded as an `allocations-<time>-<reason>.heapprofile`: at the warning and critical thresholds (at most every 5 minutes), in place of a snapshot that would not fit, and on the `Write allocation profile now` command. The trail line names the plugins that allocated the most, with their share. That is what a heap that swings up and down by a gigabyte needs, since a snapshot only shows what is still held. When one plugin allocated at least half of what was sampled, a notice names it, such as `Busy Plugin allocated 64% (812 MB) of the memory sampled over the last 14 min.`, with a `Disable Busy Plugin` button. The notice stays until you close it, and nothing is disabled unless you press the button. A plugin disabled this way stays off after a restart: turn it back on in **Settings -> Community plugins**. While the sampler is off, the warning and critical notices say to turn it on.
 - **Commands**: `Take heap snapshot now`, `Write allocation profile now`, `Show memory history` and `Force garbage collection`. `Write allocation profile now` is offered only while the sampler runs, and `Force garbage collection` only when garbage collection is exposed (see below).
 
@@ -49,6 +49,16 @@ Each line of `memory-trail.jsonl` is one sample. Besides the heap figures, two f
 - `vaultEvents` counts the vault's `create`, `modify`, `delete` and `rename` events and the metadata cache's `changed` events (`metadataChanged`) since the previous line, whoever caused them: a command, a sync plugin, or a script driving Obsidian from outside. A mass trash shows as `"delete": 2500`, a mass rename as a large `rename` with as many `metadataChanged` as the links it updated. At startup, `create` counts every file the vault loads.
 
 The history window (click the status bar readout) shows the same two fields, the vault events as `delete 250, rename 40`, with the events that did not happen left out.
+
+## When a snapshot is skipped
+
+A heap snapshot can crash the Obsidian it describes, and leave an empty file. So before each one, the critical one and `Take heap snapshot now` alike, the plugin collects the garbage, measures the heap that is left, and skips the snapshot unless all of these hold:
+
+1. **The heap holds at most 1 GB.** The snapshot starts with one table of every object in the heap, and past about 53.7 million objects that table no longer fits in memory: Chromium ends the window at once. A heap of small objects reaches that number at 1 GB, whatever the heap limit is.
+2. **The machine has 20 times the heap free, plus 2 GB.** The snapshot is built outside the JavaScript heap. A heap of 650 MB took almost 10 GB. On macOS this is not checked, because the system does not say how much memory is really available.
+3. **The disk has room for 6 times the heap, plus 512 MB.**
+
+A notice and the trail then say which one failed, and an allocation profile is written instead while the sampler runs. To get a snapshot all the same, take it earlier, before the heap has grown, or turn off the plugins you do not suspect. Closing other apps helps with the second one.
 
 ## Reading a heap snapshot
 

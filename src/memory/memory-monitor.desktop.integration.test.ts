@@ -40,6 +40,9 @@ const PROBE_ID = 'advanced-debug-mode-allocation-probe';
 const SLOW_COMMAND_ID = 'advanced-debug-mode-it:slow-command';
 const PROBE_FOLDER = 'advanced-debug-mode-memory-it';
 const PROBE_FILE_COUNT = 3;
+// 1.2 GB of numbers, over the 1 GB a snapshot may describe.
+const HELD_ARRAY_COUNT = 150;
+const HELD_ARRAY_LENGTH = 1_000_000;
 
 // The repo namespace as these tests use it: probes keep their values in its `testFixtures` record (G253).
 interface TestFixturesNamespace {
@@ -98,6 +101,68 @@ describe('Memory monitor', () => {
     } finally {
       await evalInObsidian({
         async callback({ app }): Promise<void> {
+          await app.plugins.getPlugin('advanced-debug-mode')?.saveData({});
+          await app.plugins.disablePlugin('advanced-debug-mode');
+          await app.plugins.enablePlugin('advanced-debug-mode');
+        }
+      });
+      rmSync(folder, { force: true, recursive: true });
+    }
+  });
+
+  // What only the real renderer can show: that the collection before a snapshot really frees the heap, so garbage does not
+  // count against the limit, while a heap that is held past it is refused. A snapshot of one could end the renderer.
+  it('should refuse a snapshot of a heap past the limit, and take it once that heap is garbage', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+    const folder = await prepareLogsFolder();
+    const trailPath = join(folder, 'memory', 'memory-trail.jsonl');
+
+    function readEvents(): string[] {
+      return existsSync(trailPath) ? readFileSync(trailPath, 'utf-8').trim().split('\n').map((line) => (JSON.parse(line) as TrailRecord).event ?? '') : [];
+    }
+
+    try {
+      await evalInObsidian({
+        async callback({ app, arrayCount, arrayLength }): Promise<void> {
+          await app.plugins.getPlugin('advanced-debug-mode')?.saveData({ shouldMonitorMemory: true });
+          await app.plugins.disablePlugin('advanced-debug-mode');
+          await app.plugins.enablePlugin('advanced-debug-mode');
+
+          const namespace = Reflect.get(window, '__advancedDebugMode') as TestFixturesNamespace | undefined;
+          const heldHeap = Array.from({ length: arrayCount }, () => Array.from({ length: arrayLength }, () => 0.5));
+          Reflect.set(window, '__advancedDebugMode', { ...namespace, testFixtures: { ...namespace?.testFixtures, heldHeap } });
+          app.commands.executeCommandById('advanced-debug-mode:take-heap-snapshot');
+        },
+        input: { arrayCount: HELD_ARRAY_COUNT, arrayLength: HELD_ARRAY_LENGTH }
+      });
+      await pollInObsidian({
+        poll: () => true,
+        timeoutInMilliseconds: SAMPLES_TIMEOUT_IN_MILLISECONDS,
+        until: () => readEvents().some(($event) => $event.startsWith('snapshot skipped: '))
+      });
+      expect(readEvents().find(($event) => $event.startsWith('snapshot skipped: '))).toMatch(/the heap holds 1\.\d{2} GB/);
+      expect(readdirSync(join(folder, 'memory')).filter((name) => name.endsWith('.heapsnapshot'))).toEqual([]);
+
+      await pollInObsidian({
+        poll: () => true,
+        start: ({ app }) => {
+          const fixtures = (Reflect.get(window, '__advancedDebugMode') as TestFixturesNamespace | undefined)?.testFixtures;
+          if (fixtures) {
+            Reflect.deleteProperty(fixtures, 'heldHeap');
+          }
+          app.commands.executeCommandById('advanced-debug-mode:take-heap-snapshot');
+        },
+        timeoutInMilliseconds: SNAPSHOT_TIMEOUT_IN_MILLISECONDS,
+        until: () => readEvents().some(($event) => $event.endsWith('.heapsnapshot'))
+      });
+      expect(readEvents().filter(($event) => $event.startsWith('snapshot skipped: '))).toHaveLength(1);
+    } finally {
+      await evalInObsidian({
+        async callback({ app }): Promise<void> {
+          const fixtures = (Reflect.get(window, '__advancedDebugMode') as TestFixturesNamespace | undefined)?.testFixtures;
+          if (fixtures) {
+            Reflect.deleteProperty(fixtures, 'heldHeap');
+          }
+
           await app.plugins.getPlugin('advanced-debug-mode')?.saveData({});
           await app.plugins.disablePlugin('advanced-debug-mode');
           await app.plugins.enablePlugin('advanced-debug-mode');

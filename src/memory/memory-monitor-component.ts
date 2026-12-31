@@ -61,6 +61,7 @@ export class MemoryMonitorComponent extends ComponentEx {
       // They take `require()`, not `import()`: esbuild leaves a dynamic `import()` of an external module native, and the renderer cannot resolve a `node:` URL.
       /* eslint-disable import-x/no-nodejs-modules, @typescript-eslint/no-require-imports, unicorn/prefer-module -- Guarded by Platform.isDesktop, which import-x cannot see and obsidianmd/no-nodejs-modules does; `require()` is the form that loads in the bundle. */
       const fs = require('node:fs') as typeof import('node:fs');
+      const os = require('node:os') as typeof import('node:os');
       const path = require('node:path') as typeof import('node:path');
       const nodeProcess = require('node:process') as NodeJS.Process;
       const v8 = require('node:v8') as typeof import('node:v8');
@@ -69,6 +70,8 @@ export class MemoryMonitorComponent extends ComponentEx {
         addStatusBarItem: this.addStatusBarItem,
         app: this.app,
         fs,
+        // macOS counts only the pages nobody uses as free, which is next to nothing on a machine that has plenty to give.
+        getFreeMemoryInBytes: (): null | number => Platform.isMacOS ? null : os.freemem(),
         getResidentSetSizeInBytes: (): number => nodeProcess.memoryUsage.rss(),
         heapProfilerClient: createHeapProfilerClient(window),
         logsFolder: path.join(ensureNonNullable(this.logsComponent.getFolder()), LogSubfolder.Memory),
