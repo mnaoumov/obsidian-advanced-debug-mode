@@ -96,6 +96,31 @@ export class EventListenerRegistry {
   }
 }
 
+/**
+ * The listeners known to be attached as they are, with no wrapper. The browser cannot be asked for them.
+ *
+ * One stays here after the browser detached it by itself (`once`, `signal`), or after it was removed while the patch
+ * was off, so this says that a listener may be attached, not that it is. It keeps no target and no callback alive.
+ */
+export class UnwrappedEventListeners {
+  private readonly listeners = new MultiWeakMap<
+    [target: EventTarget, callback: EventListenerOrEventListenerObject, type: string, isCapture: boolean],
+    true
+  >();
+
+  public add(key: EventListenerKey): void {
+    this.listeners.set(toKeys(key), true);
+  }
+
+  public delete(key: EventListenerKey): void {
+    this.listeners.delete(toKeys(key));
+  }
+
+  public has(key: EventListenerKey): boolean {
+    return this.listeners.get(toKeys(key)) ?? false;
+  }
+}
+
 // The browser detaches a listener itself once its signal aborts, and tells nobody.
 function isAttached(registration: EventListenerRegistration): boolean {
   return !registration.options.signal?.aborted;
