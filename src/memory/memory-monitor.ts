@@ -11,10 +11,20 @@ const PERCENT = 100;
  */
 export const MEMORY_TRAIL_FILE_NAME = 'memory-trail.jsonl';
 
-// A heap snapshot is written by the process whose heap it describes, and V8 holds the serialized graph in memory while
-// it streams it out. The file itself is usually a little larger than the used heap, so the guard asks for twice that,
-// plus a margin that keeps the disk usable afterwards.
-const SNAPSHOT_SIZE_FACTOR = 2;
+// What a heap snapshot costs, measured in Obsidian 1.16.2 (V8 15.6). V8 builds the graph in native memory, not in the heap
+// it describes, so the share of the heap limit says nothing about it.
+//
+// V8 first lists every object of the heap in one hash table. Past 53.7 million objects the table grows to a single 3 GB
+// allocation, which Chromium refuses by ending the renderer. The objects cannot be counted beforehand; at 20 bytes each,
+// the smallest measured, that many fill 1 GB.
+const SNAPSHOT_MAX_HEAP_IN_BYTES = BYTES_IN_GIGABYTE;
+// The graph took 14 to 16 times the heap for a vault-like heap, and 20 times for one of tiny objects. Each internalized
+// string, such as a path used as a key, takes 4 KB more, which the margin covers for half a million of them.
+const SNAPSHOT_MEMORY_FACTOR = 20;
+const SNAPSHOT_MEMORY_MARGIN_IN_GIGABYTES = 2;
+const SNAPSHOT_MEMORY_MARGIN_IN_BYTES = SNAPSHOT_MEMORY_MARGIN_IN_GIGABYTES * BYTES_IN_GIGABYTE;
+// The file was 3 to 6 times the heap. The margin keeps the disk usable afterwards.
+const SNAPSHOT_SIZE_FACTOR = 6;
 const SNAPSHOT_FREE_SPACE_MARGIN_IN_MEGABYTES = 512;
 const SNAPSHOT_FREE_SPACE_MARGIN_IN_BYTES = SNAPSHOT_FREE_SPACE_MARGIN_IN_MEGABYTES * BYTES_IN_MEGABYTE;
 
@@ -49,6 +59,14 @@ export interface VaultEventCounts {
 interface MemoryThresholds {
   readonly criticalThresholdInPercent: number;
   readonly warningThresholdInPercent: number;
+}
+
+interface SnapshotCost {
+  readonly freeDiskBytes: number;
+  // `null` where the system does not say how much memory a process can still get.
+  readonly freeMemoryBytes: null | number;
+  // The used heap right after a collection. The snapshot holds no garbage, so an uncollected heap only overstates it.
+  readonly liveHeapBytes: number;
 }
 
 // A fixed-size ring of the latest samples, kept in memory for the history view and the growth rate. The trail file is
@@ -162,15 +180,28 @@ export function getMemoryLevel(sample: MemorySample, thresholds: MemoryThreshold
   return MemoryLevel.Normal;
 }
 
-export function hasEnoughDiskSpaceForSnapshot(freeBytes: number, usedHeapBytes: number): boolean {
-  return freeBytes >= usedHeapBytes * SNAPSHOT_SIZE_FACTOR + SNAPSHOT_FREE_SPACE_MARGIN_IN_BYTES;
-}
+/**
+ * Says why a heap snapshot must not be taken: writing one that does not fit ends the renderer, and leaves an empty file.
+ *
+ * @param cost - The live heap, and what the machine has left.
+ * @returns The reason, as the end of a sentence, or `null` when the snapshot fits.
+ */
+export function getSnapshotRefusal(cost: SnapshotCost): null | string {
+  const { freeDiskBytes, freeMemoryBytes, liveHeapBytes } = cost;
+  const heap = formatBytes(liveHeapBytes);
+  if (liveHeapBytes > SNAPSHOT_MAX_HEAP_IN_BYTES) {
+    return `the heap holds ${heap}, and a snapshot of more than ${formatBytes(SNAPSHOT_MAX_HEAP_IN_BYTES)} can crash Obsidian`;
+  }
 
-// V8 builds the snapshot graph in the heap it describes, and with it a full GC and the serializer's buffers. In the vault
-// at 65% of a 4.4 GB limit that killed the renderer 10 times out of 14, each leaving a 0-byte file: the headroom must be at
-// least the used heap again.
-export function hasEnoughHeapHeadroomForSnapshot(heapLimitBytes: number, usedHeapBytes: number): boolean {
-  return heapLimitBytes - usedHeapBytes >= usedHeapBytes;
+  const neededMemoryBytes = liveHeapBytes * SNAPSHOT_MEMORY_FACTOR + SNAPSHOT_MEMORY_MARGIN_IN_BYTES;
+  if (freeMemoryBytes !== null && freeMemoryBytes < neededMemoryBytes) {
+    return `a snapshot of ${heap} of heap can take ${formatBytes(neededMemoryBytes)} of memory, and ${formatBytes(freeMemoryBytes)} is free`;
+  }
+
+  const neededDiskBytes = liveHeapBytes * SNAPSHOT_SIZE_FACTOR + SNAPSHOT_FREE_SPACE_MARGIN_IN_BYTES;
+  return freeDiskBytes < neededDiskBytes
+    ? `a snapshot of ${heap} of heap can take ${formatBytes(neededDiskBytes)} on the disk, and ${formatBytes(freeDiskBytes)} is free`
+    : null;
 }
 
 export function isValidPositiveNumber(value: unknown): boolean {

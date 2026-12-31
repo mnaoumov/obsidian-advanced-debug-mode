@@ -20,8 +20,7 @@ import {
   getHeapSnapshotFileName,
   getHeapUsageInPercent,
   getMemoryLevel,
-  hasEnoughDiskSpaceForSnapshot,
-  hasEnoughHeapHeadroomForSnapshot,
+  getSnapshotRefusal,
   isValidPositiveNumber,
   isValidThreshold,
   MemoryHistory,
@@ -144,17 +143,27 @@ describe('getAllocationProfileFileName', () => {
   });
 });
 
-describe('hasEnoughHeapHeadroomForSnapshot', () => {
-  it('should ask for the used heap again below the limit', () => {
-    expect(hasEnoughHeapHeadroomForSnapshot(4 * GIGABYTE, 2 * GIGABYTE)).toBe(true);
-    expect(hasEnoughHeapHeadroomForSnapshot(4 * GIGABYTE, 2 * GIGABYTE + 1)).toBe(false);
-  });
-});
+describe('getSnapshotRefusal', () => {
+  const FITTING_COST = { freeDiskBytes: 6 * GIGABYTE + 512 * BYTES_IN_MEGABYTE, freeMemoryBytes: 22 * GIGABYTE, liveHeapBytes: GIGABYTE };
 
-describe('hasEnoughDiskSpaceForSnapshot', () => {
-  it('should ask for twice the used heap plus a margin', () => {
-    expect(hasEnoughDiskSpaceForSnapshot(2 * GIGABYTE + 512 * BYTES_IN_MEGABYTE, GIGABYTE)).toBe(true);
-    expect(hasEnoughDiskSpaceForSnapshot(2 * GIGABYTE + 511 * BYTES_IN_MEGABYTE, GIGABYTE)).toBe(false);
+  it('should allow a snapshot at each limit', () => {
+    expect(getSnapshotRefusal(FITTING_COST)).toBeNull();
+  });
+
+  it('should refuse a heap that can hold more objects than V8 can list', () => {
+    expect(getSnapshotRefusal({ ...FITTING_COST, liveHeapBytes: 1.6 * GIGABYTE })).toBe('the heap holds 1.60 GB, and a snapshot of more than 1.00 GB can crash Obsidian');
+  });
+
+  it('should refuse without the memory for the graph', () => {
+    expect(getSnapshotRefusal({ ...FITTING_COST, freeMemoryBytes: 21 * GIGABYTE })).toBe('a snapshot of 1.00 GB of heap can take 22.00 GB of memory, and 21.00 GB is free');
+  });
+
+  it('should not judge the memory where the system does not say what is free', () => {
+    expect(getSnapshotRefusal({ ...FITTING_COST, freeMemoryBytes: null })).toBeNull();
+  });
+
+  it('should refuse without room for the file', () => {
+    expect(getSnapshotRefusal({ ...FITTING_COST, freeDiskBytes: 6 * GIGABYTE })).toBe('a snapshot of 1.00 GB of heap can take 6.50 GB on the disk, and 6.00 GB is free');
   });
 });
 

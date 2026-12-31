@@ -38,6 +38,7 @@ vi.mock('./memory-history-modal.ts', () => ({
 }));
 
 interface CapturedParams {
+  readonly getFreeMemoryInBytes: () => null | number;
   readonly getResidentSetSizeInBytes: () => number;
   readonly logsFolder: string;
   readonly now: () => number;
@@ -84,9 +85,11 @@ function createComponent(): CreateComponentResult {
 
 describe('MemoryMonitorComponent', () => {
   let isSavedIsDesktop: boolean;
+  let isSavedIsMacOS: boolean;
 
   beforeEach(() => {
     isSavedIsDesktop = Platform.isDesktop;
+    isSavedIsMacOS = Platform.isMacOS;
     MockDesktopMemoryMonitorComponent.mockClear();
     // A function declaration, not an arrow: the facade calls it with `new`.
     MockDesktopMemoryMonitorComponent.mockImplementation(mockComponent);
@@ -98,7 +101,10 @@ describe('MemoryMonitorComponent', () => {
   });
 
   afterEach(() => {
-    Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: isSavedIsDesktop });
+    Object.defineProperties(Platform, {
+      isDesktop: { configurable: true, value: isSavedIsDesktop },
+      isMacOS: { configurable: true, value: isSavedIsMacOS }
+    });
     vi.restoreAllMocks();
   });
 
@@ -120,6 +126,19 @@ describe('MemoryMonitorComponent', () => {
 
     component.unload();
     expect(component.getDesktopComponent()).toBeNull();
+  });
+
+  it('should say how much memory is free, except on macOS', async () => {
+    Object.defineProperty(Platform, 'isDesktop', { configurable: true, value: true });
+    const { component } = createComponent();
+    await component.loadWithPromises();
+    const params = MockDesktopMemoryMonitorComponent.mock.calls[0]?.[0] as CapturedParams;
+
+    Object.defineProperty(Platform, 'isMacOS', { configurable: true, value: false });
+    expect(params.getFreeMemoryInBytes()).toBeGreaterThan(0);
+    Object.defineProperty(Platform, 'isMacOS', { configurable: true, value: true });
+    expect(params.getFreeMemoryInBytes()).toBeNull();
+    component.unload();
   });
 
   it('should have no desktop part on mobile, and open no history', async () => {

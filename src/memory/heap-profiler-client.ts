@@ -1,4 +1,4 @@
-// Chromium's sampling heap profiler, reached through Electron's `webContents.debugger` on the window's own renderer.
+// Chromium's heap profiler, reached through Electron's `webContents.debugger` on the window's own renderer.
 // The renderer cannot use `node:inspector` for this: its Node.js has no inspector agent, so the profiler is driven over
 // the DevTools protocol from the main process, through `@electron/remote`, which Obsidian puts on every window.
 
@@ -11,9 +11,11 @@ import {
 } from '../diagnostics/renderer-debugger.ts';
 
 /**
- * Starts and stops Chromium's sampling heap profiler.
+ * Starts and stops Chromium's sampling heap profiler, and collects garbage through it.
  */
 export interface HeapProfilerClient {
+  // A full collection, without `--expose-gc`.
+  readonly collectGarbage: () => Promise<void>;
   readonly startSampling: () => Promise<void>;
   readonly stopSampling: () => Promise<SamplingHeapProfile>;
 }
@@ -34,6 +36,15 @@ export class DebuggerHeapProfilerClient implements HeapProfilerClient {
   private releaseAttachment: (() => void) | null = null;
 
   public constructor(private readonly electronDebugger: RendererDebugger) {}
+
+  public async collectGarbage(): Promise<void> {
+    const releaseAttachment = acquireDebuggerAttachment(this.electronDebugger);
+    try {
+      await this.electronDebugger.sendCommand('HeapProfiler.collectGarbage');
+    } finally {
+      releaseAttachment();
+    }
+  }
 
   public async startSampling(): Promise<void> {
     this.releaseAttachment ??= acquireDebuggerAttachment(this.electronDebugger);

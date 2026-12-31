@@ -59,6 +59,26 @@ describe('DebuggerHeapProfilerClient', () => {
     expect(electronDebugger.detach).toHaveBeenCalledOnce();
   });
 
+  it('should collect garbage under an attachment of its own', async () => {
+    const electronDebugger = createDebugger(false);
+    const client = new DebuggerHeapProfilerClient(electronDebugger);
+
+    await client.collectGarbage();
+    expect(electronDebugger.sendCommand).toHaveBeenCalledWith('HeapProfiler.collectGarbage');
+    expect(electronDebugger.detach).toHaveBeenCalledOnce();
+  });
+
+  it('should keep the sampler attached through a collection', async () => {
+    const electronDebugger = createDebugger(false);
+    const client = new DebuggerHeapProfilerClient(electronDebugger);
+
+    await client.startSampling();
+    await client.collectGarbage();
+    expect(electronDebugger.detach).not.toHaveBeenCalled();
+    await client.stopSampling();
+    expect(electronDebugger.detach).toHaveBeenCalledOnce();
+  });
+
   it('should leave a debugger someone else attached alone', async () => {
     const electronDebugger = createDebugger(true);
     const client = new DebuggerHeapProfilerClient(electronDebugger);

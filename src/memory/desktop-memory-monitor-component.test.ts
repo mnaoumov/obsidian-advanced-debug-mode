@@ -66,6 +66,7 @@ interface Harness {
 
 interface HarnessOptions {
   readonly freeBytes?: number;
+  readonly freeMemoryBytes?: null | number;
   readonly heapProfilerClient?: HeapProfilerClient | null;
   readonly settings?: Partial<PluginSettings>;
   readonly trailSize?: number;
@@ -86,6 +87,7 @@ interface MockFs {
 
 interface MockHeapProfilerClient {
   readonly client: HeapProfilerClient;
+  readonly collectGarbage: Mock<() => Promise<void>>;
   readonly startSampling: Mock<() => Promise<void>>;
   readonly stopSampling: Mock<() => Promise<SamplingHeapProfile>>;
 }
@@ -168,6 +170,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     addStatusBarItem: (): HTMLElement => statusBarItem,
     app: castTo<App>({ commands, metadataCache, plugins, vault }),
     fs: castTo<DesktopMemoryMonitorComponentParams['fs']>(fs),
+    getFreeMemoryInBytes: (): null | number => options.freeMemoryBytes === undefined ? 64 * GIGABYTE : options.freeMemoryBytes,
     getResidentSetSizeInBytes: (): number => 2 * GIGABYTE,
     heapProfilerClient: options.heapProfilerClient ?? null,
     logsFolder: DEFAULT_FOLDER,
@@ -242,7 +245,8 @@ function createDeferred(): Deferred {
 function createHeapProfilerClient(): MockHeapProfilerClient {
   const startSampling = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const stopSampling = vi.fn<() => Promise<SamplingHeapProfile>>().mockResolvedValue(PROFILE);
-  return { client: { startSampling, stopSampling }, startSampling, stopSampling };
+  const collectGarbage = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  return { client: { collectGarbage, startSampling, stopSampling }, collectGarbage, startSampling, stopSampling };
 }
 
 // The samples run on the component's interval, so a test takes one by moving the fake clock a whole interval on.
@@ -413,8 +417,15 @@ describe('DesktopMemoryMonitorComponent', () => {
   });
 
   it('should write one heap snapshot per session at the critical threshold when that is on', async () => {
+    const { client, collectGarbage } = createHeapProfilerClient();
     const { component, heap, sessionState, showNotice, statusBarItem, v8 } = createHarness({
+      heapProfilerClient: client,
       settings: { memoryCriticalThresholdInPercent: 40, memoryWarningThresholdInPercent: 30, shouldWriteHeapSnapshotOnCritical: true }
+    });
+    // Most of a churning heap is garbage.
+    collectGarbage.mockImplementation(() => {
+      heap.usedBytes = 0.5 * GIGABYTE;
+      return noopAsync();
     });
     component.load();
 
@@ -451,14 +462,15 @@ describe('DesktopMemoryMonitorComponent', () => {
 
   it('should log a failed critical snapshot', async () => {
     const { component, heap, v8 } = createHarness({
-      settings: { memoryCriticalThresholdInPercent: 40, memoryWarningThresholdInPercent: 30, shouldWriteHeapSnapshotOnCritical: true }
+      settings: { memoryCriticalThresholdInPercent: 20, memoryWarningThresholdInPercent: 10, shouldWriteHeapSnapshotOnCritical: true }
     });
     v8.writeHeapSnapshot.mockImplementation(() => {
       throw new Error('disk full');
     });
+    heap.usedBytes = 0.1 * GIGABYTE;
     component.load();
 
-    heap.usedBytes = 1.8 * GIGABYTE;
+    heap.usedBytes = GIGABYTE;
     sampleNow();
     await vi.advanceTimersByTimeAsync(PAINT_DELAY_IN_MILLISECONDS);
 
@@ -531,23 +543,58 @@ describe('DesktopMemoryMonitorComponent', () => {
 
       expect(await component.takeHeapSnapshot('manual')).toBeNull();
       expect(v8.writeHeapSnapshot).not.toHaveBeenCalled();
-      expect(showNotice).toHaveBeenCalledWith(expect.stringContaining('Heap snapshot skipped: 1.00 GB free'));
+      expect(showNotice).toHaveBeenCalledWith('Heap snapshot skipped: a snapshot of 1.00 GB of heap can take 6.50 GB on the disk, and 1.00 GB is free.');
     });
 
-    it('should skip the snapshot when the heap headroom is below the used heap, and say so in the trail', async () => {
+    it('should skip the snapshot of a live heap past the size V8 can list, and say so in the trail', async () => {
       const { appendedLines, component, heap, showNotice, v8 } = createHarness();
       component.load();
-      heap.usedBytes = 2.5 * GIGABYTE;
+      heap.usedBytes = 1.6 * GIGABYTE;
 
       expect(await component.takeHeapSnapshot('critical')).toBeNull();
       expect(v8.writeHeapSnapshot).not.toHaveBeenCalled();
       expect(showNotice).toHaveBeenCalledWith(
-        'Heap snapshot skipped: only 1.50 GB of heap headroom is left, and writing a snapshot of 2.50 GB takes about that much again.'
+        'Heap snapshot skipped: the heap holds 1.60 GB, and a snapshot of more than 1.00 GB can crash Obsidian.'
       );
       expect(JSON.parse(appendedLines.at(-1) ?? '')).toMatchObject({
-        event: 'snapshot skipped: heap headroom 1.50 GB is below the used heap 2.50 GB'
+        event: 'snapshot skipped: the heap holds 1.60 GB, and a snapshot of more than 1.00 GB can crash Obsidian'
       });
       component.unload();
+    });
+
+    it('should judge the heap left after a collection', async () => {
+      const { client, collectGarbage } = createHeapProfilerClient();
+      const { component, heap, v8 } = createHarness({ heapProfilerClient: client });
+      heap.usedBytes = 3 * GIGABYTE;
+      collectGarbage.mockImplementation(() => {
+        heap.usedBytes = 0.5 * GIGABYTE;
+        return noopAsync();
+      });
+
+      const promise = component.takeHeapSnapshot('manual');
+      await vi.advanceTimersByTimeAsync(PAINT_DELAY_IN_MILLISECONDS);
+
+      expect(await promise).not.toBeNull();
+      expect(v8.writeHeapSnapshot).toHaveBeenCalledOnce();
+    });
+
+    it('should count the garbage as heap when the collection fails', async () => {
+      const { client, collectGarbage } = createHeapProfilerClient();
+      const { component, heap, v8 } = createHarness({ heapProfilerClient: client });
+      heap.usedBytes = 3 * GIGABYTE;
+      collectGarbage.mockRejectedValue(new Error('detached'));
+
+      expect(await component.takeHeapSnapshot('manual')).toBeNull();
+      expect(v8.writeHeapSnapshot).not.toHaveBeenCalled();
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('Could not collect garbage'), expect.anything());
+    });
+
+    it('should skip the snapshot without the memory to build it', async () => {
+      const { component, showNotice, v8 } = createHarness({ freeMemoryBytes: 14 * GIGABYTE });
+
+      expect(await component.takeHeapSnapshot('manual')).toBeNull();
+      expect(v8.writeHeapSnapshot).not.toHaveBeenCalled();
+      expect(showNotice).toHaveBeenCalledWith('Heap snapshot skipped: a snapshot of 1.00 GB of heap can take 22.00 GB of memory, and 14.00 GB is free.');
     });
 
     it('should write an allocation profile in place of a snapshot that does not fit, while sampling', async () => {
