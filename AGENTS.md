@@ -37,6 +37,8 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
 | Release (on CI)             | `gh workflow run release.yml`           |
 | Release (local)             | `npm run release`                       |
 
+**`.github/workflows/ci.yml` runs the gate, then `npm run docs:build`, on every push to `main` and every pull request**, so a documentation page that does not build fails there and not after a release. It calls the toolkit's `obsidian-plugin-ci.yml`.
+
 ## Architecture
 
 - **Root config files** are thin re-exports — actual logic lives in `scripts/` (`eslint.config.mts` → `scripts/eslint-config.ts`, etc.).
