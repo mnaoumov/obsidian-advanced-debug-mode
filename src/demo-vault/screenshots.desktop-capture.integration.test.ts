@@ -714,7 +714,7 @@ async function throwThroughAwaits(marker: string): Promise<string> {
 
       // Deliberately not awaited: an unhandled rejection is what reaches the
       // console, which is the thing being photographed.
-      awaitFirst().catch((error: unknown) => {
+      awaitFirst().catch((error) => {
         console.error(error);
       });
 

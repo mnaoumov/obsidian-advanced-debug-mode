@@ -525,7 +525,7 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
         handlerArgumentIndex: params.handlerArgumentIndex,
         isLongLived: params.isLongLived ?? false,
         longStackTracesDesktopComponent: this,
-        methodName: params.methodName,
+        methodName: castTo<string>(params.methodName),
         shouldConvertStringToFunction: params.shouldConvertStringToFunction,
         stackFrameTitle: params.stackFrameTitle
       })

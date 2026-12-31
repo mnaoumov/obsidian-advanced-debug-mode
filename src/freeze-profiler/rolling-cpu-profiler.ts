@@ -214,7 +214,7 @@ export class RollingCpuProfiler {
 
   // Runs one debugger operation after the previous one, so a rotation, a pause and a stop never interleave.
   private async enqueue(function_: () => Promise<void>): Promise<void> {
-    const next = this.operation.then(function_).catch((error: unknown) => {
+    const next = this.operation.then(function_).catch((error) => {
       this.fail(error);
     });
     this.operation = next;
