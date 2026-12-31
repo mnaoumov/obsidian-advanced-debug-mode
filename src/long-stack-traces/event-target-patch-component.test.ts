@@ -22,14 +22,14 @@ const STACK_FRAME: StackFrame = { capture: {}, executingPromise: null, parentSta
 
 describe('EventTargetPatchComponent', () => {
   let component: EventTargetPatchComponent;
-  let captureStackFrame: ReturnType<typeof vi.fn<LongStackTracesDesktopComponent['captureStackFrame']>>;
+  let captureLongLivedStackFrame: ReturnType<typeof vi.fn<LongStackTracesDesktopComponent['captureLongLivedStackFrame']>>;
   let longStackTracesDesktopComponent: LongStackTracesDesktopComponent;
   let target: EventTarget;
 
   beforeEach(() => {
-    captureStackFrame = vi.fn<LongStackTracesDesktopComponent['captureStackFrame']>(() => STACK_FRAME);
+    captureLongLivedStackFrame = vi.fn<LongStackTracesDesktopComponent['captureLongLivedStackFrame']>(() => STACK_FRAME);
     // Not a strict proxy, which does not keep what is written to a member it was created with.
-    longStackTracesDesktopComponent = castTo<LongStackTracesDesktopComponent>({ captureStackFrame, parentStackFrame: OUTER_STACK_FRAME });
+    longStackTracesDesktopComponent = castTo<LongStackTracesDesktopComponent>({ captureLongLivedStackFrame, parentStackFrame: OUTER_STACK_FRAME });
     component = new EventTargetPatchComponent(longStackTracesDesktopComponent);
     target = new EventTarget();
     component.load();
@@ -132,7 +132,7 @@ describe('EventTargetPatchComponent', () => {
     target.addEventListener(EVENT_TYPE, listener);
     dispatch();
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(captureStackFrame).toHaveBeenCalledTimes(1);
+    expect(captureLongLivedStackFrame).toHaveBeenCalledTimes(1);
     target.removeEventListener(EVENT_TYPE, listener);
     dispatch();
     expect(listener).toHaveBeenCalledTimes(1);
@@ -229,11 +229,11 @@ describe('EventTargetPatchComponent', () => {
 
   it('should not capture a frame for a listener whose signal has already aborted', () => {
     target.addEventListener(EVENT_TYPE, noop, { signal: AbortSignal.abort() });
-    expect(captureStackFrame).not.toHaveBeenCalled();
+    expect(captureLongLivedStackFrame).not.toHaveBeenCalled();
   });
 
   it('should attach a listener as it is while capturing is paused', () => {
-    captureStackFrame.mockReturnValue(null);
+    captureLongLivedStackFrame.mockReturnValue(null);
     const listener = vi.fn();
     target.addEventListener(EVENT_TYPE, listener);
     dispatch();
@@ -248,7 +248,7 @@ describe('EventTargetPatchComponent', () => {
     target.addEventListener(EVENT_TYPE, castTo<EventListener>(Math.abs));
     target.removeEventListener(EVENT_TYPE, castTo<EventListener>(Math.abs));
     target.removeEventListener(EVENT_TYPE, null);
-    expect(captureStackFrame).not.toHaveBeenCalled();
+    expect(captureLongLivedStackFrame).not.toHaveBeenCalled();
   });
 
   it('should take a call without `this` for the main window, and `null` for no options', () => {

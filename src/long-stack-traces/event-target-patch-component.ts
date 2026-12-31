@@ -64,7 +64,7 @@ export class EventTargetPatchComponent extends MonkeyAroundComponent {
         }
 
         const optionsCopy = copyOptions(options);
-        const stackFrame = optionsCopy.signal?.aborted ? null : this.longStackTracesDesktopComponent.captureStackFrame('addEventListener');
+        const stackFrame = optionsCopy.signal?.aborted ? null : this.longStackTracesDesktopComponent.captureLongLivedStackFrame('addEventListener');
         if (!stackFrame) {
           // The listener will never be attached, or the heap guard paused capturing.
           fallback();

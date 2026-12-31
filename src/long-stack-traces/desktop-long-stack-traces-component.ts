@@ -54,7 +54,8 @@ export interface StackCapture {
 }
 
 export interface StackFrame {
-  readonly capture: StackCapture;
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Replaced by its formatted text once a long-lived callback runs under the frame.
+  capture: StackCapture;
   readonly executingPromise: null | Promise<unknown>;
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Cut by a later capture once the chain is MAX_PARENT_STACK_FRAMES long.
   parentStackFrame: StackFrame | undefined;
@@ -90,6 +91,7 @@ type LongStackTracesDesktopComponentPatchWithLongStackTracesParams<$Object exten
 interface PatchParams<$Object extends object> {
   readonly $object: $Object;
   readonly handlerArgumentIndex: number | number[];
+  readonly isLongLived?: boolean;
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Need Function generics.
   readonly methodName: ConditionalKeys<$Object, Function>;
   readonly shouldConvertStringToFunction?: boolean;
@@ -181,6 +183,28 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
   }
 
   /**
+   * Captures the frame of a callback that stays registered, such as an event listener or an interval, or returns
+   * `null` while the heap guard has paused capturing.
+   *
+   * A capture references the function and the receiver of every call on the stack until it is formatted. A callback that
+   * runs once lets go of them soon, but a listener kept them for as long as it was attached: a listener added while a
+   * plugin's patch was on the stack kept that plugin's instance, with all its caches, after the plugin was updated or
+   * disabled. So the frame and its parents are formatted at once, and only their text is kept.
+   *
+   * @param title - The frame's title, such as `addEventListener`.
+   * @returns The frame, linked to the frame the current code runs under.
+   */
+  public captureLongLivedStackFrame(title: string): null | StackFrame {
+    const stackFrame = this.captureStackFrame(title);
+    for (let current: null | StackFrame | undefined = stackFrame; current; current = current.parentStackFrame) {
+      const { stack } = current.capture;
+      // A caller-installed `Error.prepareStackTrace` may return `CallSite` objects, which hold the same references.
+      current.capture = { stack: typeof stack === 'string' ? stack : undefined };
+    }
+    return stackFrame;
+  }
+
+  /**
    * Captures the frame a callback scheduled now will run under, or returns `null` while the heap guard has
    * paused capturing.
    *
@@ -255,6 +279,7 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
         this.patchWithLongStackTraces({
           $object: win as WindowEx,
           handlerArgumentIndex: 0,
+          isLongLived: methodName === 'setInterval',
           methodName,
           shouldConvertStringToFunction: methodNamesWithPossibleStringHandlers.has(methodName),
           stackFrameTitle: methodName
@@ -498,6 +523,7 @@ export class LongStackTracesDesktopComponent extends ComponentEx {
       new AddLongStackTracesPatchComponent({
         $object: generic$Object,
         handlerArgumentIndex: params.handlerArgumentIndex,
+        isLongLived: params.isLongLived ?? false,
         longStackTracesDesktopComponent: this,
         methodName: params.methodName,
         shouldConvertStringToFunction: params.shouldConvertStringToFunction,

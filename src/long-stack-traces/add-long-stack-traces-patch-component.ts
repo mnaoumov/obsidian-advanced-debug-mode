@@ -18,6 +18,10 @@ import {
 interface AddLongStackTracesPatchComponentConstructorParams {
   readonly $object: GenericFunctionWithOriginalFunctionObject;
   readonly handlerArgumentIndex: number | number[];
+  /**
+   * Whether the callback stays registered after it ran, as an interval's does.
+   */
+  readonly isLongLived: boolean;
   readonly longStackTracesDesktopComponent: LongStackTracesDesktopComponent;
   readonly methodName: string;
   readonly shouldConvertStringToFunction: boolean | undefined;
@@ -32,6 +36,7 @@ interface AddLongStackTracesPatchComponentPatchWithLongStackTracesParams {
 export class AddLongStackTracesPatchComponent extends MonkeyAroundComponent {
   private readonly $object: GenericFunctionWithOriginalFunctionObject;
   private readonly handlerArgumentIndex: number | number[];
+  private readonly isLongLived: boolean;
   private readonly longStackTracesDesktopComponent: LongStackTracesDesktopComponent;
   private readonly methodName: string;
   private readonly shouldConvertStringToFunction: boolean | undefined;
@@ -42,6 +47,7 @@ export class AddLongStackTracesPatchComponent extends MonkeyAroundComponent {
     this.$object = params.$object;
     this.methodName = params.methodName;
     this.handlerArgumentIndex = params.handlerArgumentIndex;
+    this.isLongLived = params.isLongLived;
     this.shouldConvertStringToFunction = params.shouldConvertStringToFunction;
     this.stackFrameTitle = params.stackFrameTitle;
     this.longStackTracesDesktopComponent = params.longStackTracesDesktopComponent;
@@ -88,7 +94,9 @@ export class AddLongStackTracesPatchComponent extends MonkeyAroundComponent {
         continue;
       }
 
-      stackFrame ??= this.longStackTracesDesktopComponent.captureStackFrame(this.stackFrameTitle);
+      stackFrame ??= this.isLongLived
+        ? this.longStackTracesDesktopComponent.captureLongLivedStackFrame(this.stackFrameTitle)
+        : this.longStackTracesDesktopComponent.captureStackFrame(this.stackFrameTitle);
       if (!stackFrame) {
         // The heap guard paused capturing.
         break;
