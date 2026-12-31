@@ -151,6 +151,70 @@ describe('EventTargetPatchComponent', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('should keep the options of a listener that is added again after it was put back on unload', () => {
+    const listener = vi.fn();
+    target.addEventListener(EVENT_TYPE, listener, { once: true });
+    component.unload();
+    // A settings save creates a new component.
+    component = new EventTargetPatchComponent(longStackTracesDesktopComponent);
+    component.load();
+    target.addEventListener(EVENT_TYPE, listener);
+    dispatch();
+    dispatch();
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it('should keep the options of a listener that is added again after it was attached while capturing was paused', () => {
+    captureLongLivedStackFrame.mockReturnValueOnce(null);
+    const listener = vi.fn();
+    target.addEventListener(EVENT_TYPE, listener, { once: true });
+    target.addEventListener(EVENT_TYPE, listener);
+    dispatch();
+    dispatch();
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it('should keep the options of a listener object that got its `handleEvent` before it is added again', () => {
+    const handleEvent = vi.fn();
+    const callback: Partial<EventListenerObject> = {};
+    target.addEventListener(EVENT_TYPE, castTo<EventListenerObject>(callback), { once: true });
+    callback.handleEvent = handleEvent;
+    target.addEventListener(EVENT_TYPE, castTo<EventListenerObject>(callback));
+    dispatch();
+    dispatch();
+    expect(handleEvent).toHaveBeenCalledOnce();
+  });
+
+  it('should wrap a listener again once it was removed after an unload put it back', () => {
+    const listener = vi.fn();
+    target.addEventListener(EVENT_TYPE, listener);
+    component.unload();
+    component.load();
+    target.removeEventListener(EVENT_TYPE, listener);
+    captureLongLivedStackFrame.mockClear();
+    target.addEventListener(EVENT_TYPE, listener);
+    expect(captureLongLivedStackFrame).toHaveBeenCalledOnce();
+    dispatch();
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it('should add once and remove a listener object whose `handleEvent` was cleared', () => {
+    const handleEvent = vi.fn();
+    const callback: Partial<EventListenerObject> = { handleEvent };
+    target.addEventListener(EVENT_TYPE, castTo<EventListenerObject>(callback));
+    delete callback.handleEvent;
+    target.addEventListener(EVENT_TYPE, castTo<EventListenerObject>(callback));
+    callback.handleEvent = handleEvent;
+    dispatch();
+    expect(handleEvent).toHaveBeenCalledOnce();
+
+    delete callback.handleEvent;
+    target.removeEventListener(EVENT_TYPE, castTo<EventListenerObject>(callback));
+    callback.handleEvent = handleEvent;
+    dispatch();
+    expect(handleEvent).toHaveBeenCalledOnce();
+  });
+
   it('should tell a capturing listener from a bubbling one', () => {
     const listener = vi.fn();
     target.addEventListener(EVENT_TYPE, listener, { capture: true });

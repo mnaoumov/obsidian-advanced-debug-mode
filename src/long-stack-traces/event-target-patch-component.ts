@@ -10,7 +10,10 @@ import type {
 } from './event-listener-registry.ts';
 import type { GenericFunctionWithOriginalFunction } from './types.ts';
 
-import { EventListenerRegistry } from './event-listener-registry.ts';
+import {
+  EventListenerRegistry,
+  UnwrappedEventListeners
+} from './event-listener-registry.ts';
 import { isEventListenerObject } from './event-listener.ts';
 import {
   isEngineCallback,
@@ -24,6 +27,9 @@ interface EventTargetPatchComponentCreateRegistrationParams {
   readonly options: AddEventListenerOptions;
   readonly stackFrame: StackFrame;
 }
+
+// Shared by all instances, because every settings save replaces the component, and the listeners stay attached.
+const unwrappedEventListeners = new UnwrappedEventListeners();
 
 /**
  * Wraps the listeners added while it is loaded, so that each one runs under the stack frame it was added from.
@@ -64,15 +70,22 @@ export class EventTargetPatchComponent extends MonkeyAroundComponent {
         }
 
         const optionsCopy = copyOptions(options);
-        const stackFrame = optionsCopy.signal?.aborted ? null : this.longStackTracesDesktopComponent.captureLongLivedStackFrame('addEventListener');
-        if (!stackFrame) {
-          // The listener will never be attached, or the heap guard paused capturing.
+        if (optionsCopy.signal?.aborted || unwrappedEventListeners.has(key)) {
+          // The browser ignores the call, or keeps the listener that is already there with the options it was added with.
           fallback();
           return;
         }
 
+        const stackFrame = canWrap(key.callback) ? this.longStackTracesDesktopComponent.captureLongLivedStackFrame('addEventListener') : null;
+        if (!stackFrame) {
+          // There is nothing to wrap, or the heap guard paused capturing.
+          fallback();
+          unwrappedEventListeners.add(key);
+          return;
+        }
+
         const registration = this.createRegistration({ key, options: optionsCopy, stackFrame });
-        // The listener may be attached as it is, from before the patch. Beside its wrapper it would run twice.
+        // The listener may be attached as it is, from while the feature was off. Beside its wrapper it would run twice.
         removeEventListener.call(key.target, type, callback, options);
         addEventListener.call(key.target, type, registration.wrappedListener, options);
         this.registry.add(registration);
@@ -88,6 +101,9 @@ export class EventTargetPatchComponent extends MonkeyAroundComponent {
         const registration = key && this.registry.get(key);
         if (!registration) {
           fallback();
+          if (key) {
+            unwrappedEventListeners.delete(key);
+          }
           return;
         }
 
@@ -97,9 +113,11 @@ export class EventTargetPatchComponent extends MonkeyAroundComponent {
     });
 
     this.register(() => {
-      for (const { callback, options, target, type, wrappedListener } of this.registry.takeAll()) {
+      for (const registration of this.registry.takeAll()) {
+        const { callback, options, target, type, wrappedListener } = registration;
         removeEventListener.call(target, type, wrappedListener, options);
         addEventListener.call(target, type, callback, options);
+        unwrappedEventListeners.add(registration);
       }
     });
   }
@@ -138,6 +156,10 @@ export class EventTargetPatchComponent extends MonkeyAroundComponent {
   }
 }
 
+function canWrap(callback: EventListenerOrEventListenerObject): boolean {
+  return typeof callback === 'function' ? !isEngineCallback(callback as GenericFunctionWithOriginalFunction) : isEventListenerObject(callback);
+}
+
 /**
  * Copies what the browser reads from the options, because the caller may change or reuse the object.
  *
@@ -156,8 +178,7 @@ function copyOptions(options: AddEventListenerOptions | boolean | undefined): Ad
 
 function createKey(target: EventTarget | undefined, $arguments: AddEventListenerArguments): EventListenerKey | null {
   const [type, callback, options] = $arguments;
-  const canWrap = typeof callback === 'function' ? !isEngineCallback(callback as GenericFunctionWithOriginalFunction) : isEventListenerObject(callback);
-  if (!callback || !canWrap) {
+  if (!callback) {
     return null;
   }
 
