@@ -296,7 +296,7 @@ Measured in a harness-owned desktop Obsidian 1.16.2 with `hide()` and `minimize(
 - **The timers of a hidden window are not throttled**, because Obsidian passes `disable-background-timer-throttling`. Without that switch every beat would be late, and the processor check would drop them.
 - **The change of visibility counts as a beat**, so a freeze that ends as the window is shown is recorded. One that starts in a visible window is its frame, also when the window is hidden before it ends, and the heartbeat starts only after it.
 - **The profiler's segments were refused as the source**: they are already in the trail as `cpu-profile` lines, and with the profiler off there would be nothing.
-- **The harness's window is off-screen, which counts as visible.** A test of the hidden state calls `win.electron.remote.getCurrentWindow().hide()` and `showInactive()`, and waits for `document.hidden`.
+- **The harness's window is off-screen, which counts as visible.** A test of the hidden state calls `win.electron.remote.getCurrentWindow().hide()` and `showInactive()`, and waits for `document.hidden`. All of it runs inside one `withoutFocusEmulation` callback, the showing again included: on Windows the harness emulates a focused, visible page, so outside it `document.hidden` stays `false` and the wait runs into the eval cap.
 
 ### The freeze profiler: a rolling CPU profile, segments cut at 10 s, idle samples as the run boundary
 
