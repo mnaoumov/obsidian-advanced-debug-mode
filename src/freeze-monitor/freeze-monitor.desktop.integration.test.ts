@@ -8,7 +8,8 @@ import {
 import { join } from 'node:path';
 import {
   evalInObsidian,
-  pollInObsidian
+  pollInObsidian,
+  withoutFocusEmulation
 } from 'obsidian-integration-testing';
 import {
   describe,
@@ -179,13 +180,19 @@ module.exports = class extends Plugin { onload() { window.setTimeout(() => { con
         }
       });
 
-      for (const isHidden of [true, false]) {
-        // It waits after the freeze, so whatever records it has done so by the time it returns.
-        const startTimestamp = await freezeWindow(isHidden);
-        const records = readRecordsStartedAt(startTimestamp);
-        expect(records.map((record) => record.entryType)).toEqual([isHidden ? 'heartbeat' : 'long-animation-frame']);
-        expect(records.every((record) => record.attributions[0]?.source === 'Not attributed')).toBe(true);
-      }
+      // The harness emulates a focused, visible page on Windows, so a hidden window reads as hidden only in here. Both
+      // Freezes run inside, so the window is shown again before the emulation comes back.
+      await withoutFocusEmulation({
+        async callback() {
+          for (const isHidden of [true, false]) {
+            // It waits after the freeze, so whatever records it has done so by the time it returns.
+            const startTimestamp = await freezeWindow(isHidden);
+            const records = readRecordsStartedAt(startTimestamp);
+            expect(records.map((record) => record.entryType)).toEqual([isHidden ? 'heartbeat' : 'long-animation-frame']);
+            expect(records.every((record) => record.attributions[0]?.source === 'Not attributed')).toBe(true);
+          }
+        }
+      });
     } finally {
       await evalInObsidian({
         async callback({ app }): Promise<void> {
