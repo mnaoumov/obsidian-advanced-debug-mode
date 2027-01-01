@@ -161,6 +161,7 @@ describe('RollingCpuProfiler', () => {
     await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(takeLog(cdp)).toEqual(['Profiler.stop', 'Profiler.start']);
     expect(segments).toEqual([{
+      hadKeepAlive: true,
       ownTimeInMilliseconds: 0,
       profile: { endTime: 10_000_000, nodes: [], startTime: 0 },
       timestamp: WALL_START,
@@ -213,7 +214,7 @@ describe('RollingCpuProfiler', () => {
   });
 
   it('should keep the keep-alive profile while DevTools is open, for an hour at most', async () => {
-    const { cdp, profiler } = createHarness();
+    const { cdp, profiler, segments } = createHarness();
     await profiler.start();
     cdp.isDevToolsOpen.mockReturnValue(true);
     await vi.advanceTimersByTimeAsync(3_590_000);
@@ -221,32 +222,53 @@ describe('RollingCpuProfiler', () => {
 
     await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(takeLog(cdp)).toEqual([`console.profileEnd(${FIRST_KEEP_ALIVE})`, 'Profiler.stop', 'Profiler.start']);
+    // It ended with the segment that is handed over here.
+    expect(segments.at(-1)?.hadKeepAlive).toBe(true);
     await profiler.stop();
+    expect(segments.at(-1)?.hadKeepAlive).toBe(false);
   });
 
   it('should lengthen the segments while starts are expensive, until DevTools is closed', async () => {
-    const { cdp, profiler } = createHarness();
+    const { cdp, profiler, segments } = createHarness();
+    expect(profiler.getCurrentSegmentDuration()).toBe(SEGMENT);
     cdp.isDevToolsOpen.mockReturnValue(true);
     cdp.durations.set('Profiler.start', 400);
     await profiler.start();
+    expect(profiler.getCurrentSegmentDuration()).toBe(20_000);
     expect(takeLog(cdp)).toEqual(['Profiler.disable', 'Profiler.enable', 'Profiler.setSamplingInterval', 'Profiler.start']);
 
     // 400 ms is 2% of 20 s.
     await vi.advanceTimersByTimeAsync(19_999);
     expect(takeLog(cdp)).toEqual([]);
-    cdp.durations.set('Profiler.start', 5000);
+    cdp.durations.set('Profiler.start', 18_000);
     await vi.advanceTimersByTimeAsync(1);
     expect(takeLog(cdp)).toEqual(['Profiler.stop', 'Profiler.start']);
+    expect(segments.map((segment) => segment.hadKeepAlive)).toEqual([false]);
 
-    // At most a minute.
-    await vi.advanceTimersByTimeAsync(59_999);
+    // 18 s is 2% of 15 minutes.
+    expect(profiler.getCurrentSegmentDuration()).toBe(900_000);
+    await vi.advanceTimersByTimeAsync(600_000);
     expect(takeLog(cdp)).toEqual([]);
+
+    // Closed in the middle of the segment, which then ends at the next check.
     cdp.isDevToolsOpen.mockReturnValue(false);
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(takeLog(cdp)).toEqual([`console.profile(${FIRST_KEEP_ALIVE})`, 'Profiler.stop', 'Profiler.start']);
+    expect(segments.map((segment) => segment.hadKeepAlive)).toEqual([false, false]);
+    expect(profiler.getCurrentSegmentDuration()).toBe(SEGMENT);
 
     await vi.advanceTimersByTimeAsync(SEGMENT);
     expect(takeLog(cdp)).toEqual(['Profiler.stop', 'Profiler.start']);
+    expect(segments.at(-1)?.hadKeepAlive).toBe(true);
+    await profiler.stop();
+  });
+
+  it('should keep a segment to an hour, whatever a start cost', async () => {
+    const { cdp, profiler } = createHarness();
+    cdp.isDevToolsOpen.mockReturnValue(true);
+    cdp.durations.set('Profiler.start', 1_000_000);
+    await profiler.start();
+    expect(profiler.getCurrentSegmentDuration()).toBe(3_600_000);
     await profiler.stop();
   });
 

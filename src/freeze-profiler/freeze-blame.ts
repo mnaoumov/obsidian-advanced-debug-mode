@@ -41,6 +41,9 @@ export interface FreezeProfileRecord {
   // The last command and how long before the segment ended it ran.
   readonly activity: string;
   readonly analysis: FreezeSegmentAnalysis;
+  // Whether the keep-alive profile ran beside the segment. Without it, which is only while DevTools is open, each start
+  // blocks the window, and segments are longer.
+  readonly hadKeepAlive: boolean;
   // The time the window spent on the profiler's own work for this segment: starting, stopping, handing over, analyzing
   // and saving it. The sampling is not in it.
   readonly ownTimeInMilliseconds: number;
@@ -142,6 +145,8 @@ export class BlockedTimeWindow {
    * @param analysis - The segment's analysis.
    */
   public add(segmentTimestamp: number, analysis: FreezeSegmentAnalysis): void {
+    // Dropped here and not in `getTotals`, which is also asked about a time before the latest one.
+    this.entries = this.entries.filter((entry) => entry.timestamp >= segmentTimestamp - this.windowInMilliseconds);
     for (const freeze of analysis.freezes) {
       this.entries.push({
         credits: freeze.credits,
@@ -154,14 +159,15 @@ export class BlockedTimeWindow {
   /**
    * The blocked time of the freezes that started within the window.
    *
-   * @param now - The current time, in milliseconds since the epoch.
+   * @param now - The end of the window, in milliseconds since the epoch: the current time, or an earlier one within the
+   * latest segment.
    * @returns The totals.
    */
   public getTotals(now: number): BlockedTimeTotals {
-    this.entries = this.entries.filter((entry) => entry.timestamp >= now - this.windowInMilliseconds);
+    const entries = this.entries.filter((entry) => entry.timestamp >= now - this.windowInMilliseconds && entry.timestamp <= now);
     const totals = new Map<string, BlockedTimeTotal>();
     let blockedTime = 0;
-    for (const entry of this.entries) {
+    for (const entry of entries) {
       blockedTime += entry.durationInMilliseconds;
       for (const credit of entry.credits) {
         const key = getFreezeCulpritKey(credit.culprit);
@@ -332,6 +338,7 @@ export function formatFreezeProfileTrailLine(record: FreezeProfileRecord, getPlu
       profileFilePath: record.profileFilePath,
       profilerOwnTimeInMilliseconds: round(record.ownTimeInMilliseconds),
       profilerWaitInMilliseconds: round(record.waitInMilliseconds),
+      hadKeepAlive: record.hadKeepAlive,
       unrecordedGapInMilliseconds: round(record.unrecordedGapInMilliseconds)
       /* eslint-enable perfectionist/sort-objects -- The time leads, so the file reads as a log. */
     })
