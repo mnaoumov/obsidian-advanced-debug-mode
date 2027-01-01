@@ -21,6 +21,7 @@ import type {
   BlockedTimeTotals,
   FreezeProfileRecord
 } from './freeze-blame.ts';
+import type { FreezeSegmentAnalysis } from './freeze-profile.ts';
 import type { ProfileSegment } from './rolling-cpu-profiler.ts';
 
 import { getCpuProfileFileName } from '../cpu-profile/cpu-profile.ts';
@@ -86,6 +87,13 @@ interface FreezeProfilerComponentConstructorParams {
   readonly writeClipboard?: (text: string) => Promise<void>;
   // The logs folder when left out; `null` saves nothing.
   readonly writer?: FreezeProfileWriter | null;
+}
+
+interface FreezeProfilerComponentShowBlockedNoticeParams {
+  // The end of the window the totals are about.
+  readonly timestamp: number;
+  readonly top: BlockedTimeTotal;
+  readonly totals: BlockedTimeTotals;
 }
 
 interface OpenBlockedNotice {
@@ -171,7 +179,7 @@ export class FreezeProfilerComponent extends ComponentEx {
    * Copies the report to the clipboard.
    */
   public async copyReport(): Promise<void> {
-    await this.writeClipboard(this.getReport());
+    await this.writeClipboard(this.getReport(this.getTotals()));
     this.pluginNoticeComponent.showNotice('The freeze report is copied to the clipboard.');
   }
 
@@ -185,6 +193,17 @@ export class FreezeProfilerComponent extends ComponentEx {
 
   public getRecords(): readonly FreezeProfileRecord[] {
     return [...this.records];
+  }
+
+  /**
+   * How long the current segment is to last, when that is longer than usual: with DevTools open, starting a segment blocks
+   * the window, so segments are stretched to keep that rare.
+   *
+   * @returns The duration in milliseconds, or `null` for the usual one.
+   */
+  public getStretchedSegmentDuration(): null | number {
+    const duration = this.profiler?.getCurrentSegmentDuration() ?? SEGMENT_DURATION_IN_MILLISECONDS;
+    return duration > SEGMENT_DURATION_IN_MILLISECONDS ? duration : null;
   }
 
   public getTotals(): BlockedTimeTotals {
@@ -241,18 +260,42 @@ export class FreezeProfilerComponent extends ComponentEx {
     this.renderLines(containerEl, this.noticeHistory);
   }
 
-  private getReport(): string {
-    return formatFreezeProfileReport(this.getTotals(), WINDOW_IN_MILLISECONDS, this.records, (pluginId) => this.getPluginName(pluginId));
+  private getReport(totals: BlockedTimeTotals): string {
+    return formatFreezeProfileReport(totals, WINDOW_IN_MILLISECONDS, this.records, (pluginId) => this.getPluginName(pluginId));
   }
 
-  private maybeShowNotice(): void {
+  private maybeShowNotice(timestamp: number): void {
     const settings = this.pluginSettingsComponent.settings;
-    const top = this.getTotals().culprits[0];
-    if (!top || top.timeInMilliseconds < settings.freezeNoticeBlockedSeconds * MILLISECONDS_IN_SECOND || !this.noticeCooldown.tryTake(top.culprit, this.now())) {
+    const totals = this.blockedTimeWindow.getTotals(timestamp);
+    const top = totals.culprits[0];
+    if (!top || top.timeInMilliseconds < settings.freezeNoticeBlockedSeconds * MILLISECONDS_IN_SECOND || !this.noticeCooldown.tryTake(top.culprit, timestamp)) {
       return;
     }
 
-    this.showBlockedNotice(top);
+    this.showBlockedNotice({ timestamp, top, totals });
+  }
+
+  // A stretched segment can be longer than the window, so the notice is decided as if the segment had ended every usual
+  // duration: a freeze early in it would otherwise be named by no notice.
+  private maybeShowNotices(segmentTimestamp: number, { freezes }: FreezeSegmentAnalysis): void {
+    const now = this.now();
+    let timestamp = segmentTimestamp;
+    for (;;) {
+      timestamp += SEGMENT_DURATION_IN_MILLISECONDS;
+      // No segment ends within a freeze.
+      for (const freeze of freezes) {
+        const startedAt = segmentTimestamp + freeze.startOffsetInMilliseconds;
+        if (startedAt <= timestamp) {
+          timestamp = Math.max(timestamp, startedAt + freeze.durationInMilliseconds);
+        }
+      }
+      // What is left is at most one usual segment and its delay.
+      if (timestamp > now - SEGMENT_DURATION_IN_MILLISECONDS) {
+        break;
+      }
+      this.maybeShowNotice(timestamp);
+    }
+    this.maybeShowNotice(now);
   }
 
   private onProfilerError(error: unknown): void {
@@ -293,6 +336,7 @@ export class FreezeProfilerComponent extends ComponentEx {
     const record: FreezeProfileRecord = {
       activity: this.host.getActivity(),
       analysis,
+      hadKeepAlive: segment.hadKeepAlive,
       ownTimeInMilliseconds,
       profileFilePath,
       timestamp: segment.timestamp,
@@ -306,7 +350,7 @@ export class FreezeProfilerComponent extends ComponentEx {
     this.blockedTimeWindow.add(segment.timestamp, analysis);
     this.host.appendTrailLine(formatFreezeProfileTrailLine(record, (pluginId) => this.getPluginName(pluginId)));
     if (this._loaded) {
-      this.maybeShowNotice();
+      this.maybeShowNotices(segment.timestamp, analysis);
     }
   }
 
@@ -329,25 +373,25 @@ export class FreezeProfilerComponent extends ComponentEx {
     }
   }
 
-  private saveReport(fileName: string): null | string {
+  private saveReport(fileName: string, totals: BlockedTimeTotals): null | string {
     if (!this.writer || !this.pluginSettingsComponent.settings.shouldKeepLogs) {
       return null;
     }
 
     try {
-      return this.writer.writeReport(fileName, `${this.getReport()}\n`);
+      return this.writer.writeReport(fileName, `${this.getReport(totals)}\n`);
     } catch (error) {
       console.error('Could not save the freeze report', { error });
       return null;
     }
   }
 
-  private showBlockedNotice(top: BlockedTimeTotal): void {
-    this.noticeHistory.add(top, this.now());
+  private showBlockedNotice({ timestamp, top, totals }: FreezeProfilerComponentShowBlockedNoticeParams): void {
+    this.noticeHistory.add(top, timestamp);
     if (this.openNotice) {
-      this.openNotice.log.add(top, this.now());
+      this.openNotice.log.add(top, timestamp);
       this.renderLines(this.openNotice.linesEl, this.openNotice.log);
-      this.saveReport(this.openNotice.reportFileName);
+      this.saveReport(this.openNotice.reportFileName, totals);
       // The added line gets the whole time, however little the notice had left.
       setNoticeAutoHide(this.openNotice.notice, AUTO_HIDE_NOTICE_DURATION_IN_MILLISECONDS);
       return;
@@ -356,9 +400,9 @@ export class FreezeProfilerComponent extends ComponentEx {
     const linesEl = createDiv();
     const log = new BlockedNoticeLog();
     const reportFileName = getFreezeReportFileName(this.now());
-    log.add(top, this.now());
+    log.add(top, timestamp);
     this.renderLines(linesEl, log);
-    const reportFilePath = this.saveReport(reportFileName);
+    const reportFilePath = this.saveReport(reportFileName, totals);
     const notice = this.pluginNoticeComponent.showNotice(
       createFragment((f) => {
         f.append(linesEl);

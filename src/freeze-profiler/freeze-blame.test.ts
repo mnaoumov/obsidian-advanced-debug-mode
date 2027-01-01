@@ -60,6 +60,7 @@ const ANALYSIS: FreezeSegmentAnalysis = {
 const RECORD: FreezeProfileRecord = {
   activity: 'command app:reload ended 3s ago (ran 0s)',
   analysis: ANALYSIS,
+  hadKeepAlive: false,
   ownTimeInMilliseconds: 42.345,
   profileFilePath: '/tmp/freeze-profile.cpuprofile',
   timestamp: START,
@@ -83,6 +84,12 @@ describe('BlockedTimeWindow', () => {
     // The first freeze started at +1 s, so at +61.5 s only the second one is left.
     expect(window.getTotals(START + 61_500).blockedTimeInMilliseconds).toBe(3000);
     expect(window.getTotals(START + 70_000)).toEqual({ blockedTimeInMilliseconds: 0, culprits: [] });
+
+    // An earlier time still gives what it held then, without what came after it.
+    expect(window.getTotals(START + 6000).blockedTimeInMilliseconds).toBe(5000);
+
+    window.add(START + 70_000, { ...ANALYSIS, freezes: [] });
+    expect(window.getTotals(START + 6000).blockedTimeInMilliseconds).toBe(0);
   });
 
   it('should never report more than the window', () => {
@@ -217,6 +224,7 @@ describe('formatFreezeProfileTrailLine', () => {
       entryType: 'cpu-profile',
       freezeCount: 2,
       garbageCollectionInMilliseconds: 1200,
+      hadKeepAlive: false,
       longestFreezeInMilliseconds: 5000,
       profileFilePath: '/tmp/freeze-profile.cpuprofile',
       profilerOwnTimeInMilliseconds: 42.3,

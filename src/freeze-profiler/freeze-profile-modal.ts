@@ -76,6 +76,13 @@ export class FreezeProfileModal extends Modal {
       text: `It also waited ${(overhead.waitInMilliseconds / MILLISECONDS_IN_SECOND).toFixed(1)} s for the window to finish other code, which costs nothing. Not recorded between segments: ${overhead.unrecordedInMilliseconds.toFixed(0)} ms.`
     });
 
+    const stretchedSegmentDuration = component.getStretchedSegmentDuration();
+    if (stretchedSegmentDuration !== null) {
+      contentEl.createEl('p', {
+        text: `While DevTools is open, each new segment blocks the window, for longer the more memory Obsidian uses. To keep that near 2% of the time, the current segment lasts up to ${(stretchedSegmentDuration / MILLISECONDS_IN_SECOND).toFixed(0)} s, and its freezes show here and in a notice only once it ends. It ends within 10 s after DevTools is closed.`
+      });
+    }
+
     const buttons = contentEl.createDiv();
     buttons.createEl('button', { text: 'Copy report' }, (button) => {
       button.addEventListener('click', () => {

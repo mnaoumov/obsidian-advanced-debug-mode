@@ -45,9 +45,9 @@ What it costs, measured in the desktop integration test:
 
 - **Sampling**: about 1% of one CPU core, in an idle test vault.
 - **Handing a segment over and reading it**: 3 to 4 ms every 10 seconds, with about 300 MB of extra objects in memory. Under 1 ms between two segments goes unrecorded.
-- **Starting**: up to about a second once, when the profiler starts, for longer the more memory Obsidian uses. While DevTools is open from the start, each segment pays this again, so segments grow up to a minute long to keep it near 2% of the time.
+- **Starting**: up to about a second once, when the profiler starts, for longer the more memory Obsidian uses. While DevTools is open from the start, each segment pays this again, so segments grow to 50 times what a start took, an hour at most, to keep it near 2% of the time: a start of 3 seconds gives segments of 2.5 minutes. Freezes then reach the trail, the details and the notice only when the segment ends. The details say how long the current one lasts, and it ends within 10 seconds after you close DevTools.
 
-The details show what it costs in your own vault. They keep two numbers apart: the profiler's own time, and the time it waited for the window to finish other code, which costs nothing. A line in the trail has both for its segment, as `profilerOwnTimeInMilliseconds` and `profilerWaitInMilliseconds`, and `unrecordedGapInMilliseconds`, the time before the segment that no segment holds.
+The details show what it costs in your own vault. They keep two numbers apart: the profiler's own time, and the time it waited for the window to finish other code, which costs nothing. A line in the trail has both for its segment, as `profilerOwnTimeInMilliseconds` and `profilerWaitInMilliseconds`, `unrecordedGapInMilliseconds`, the time before the segment that no segment holds, and `hadKeepAlive`, which is `false` for a segment stretched because DevTools was open.
 
 A recording you start with `Record CPU profile` ([11 CPU profile](<./11 CPU profile.md>)) pauses the freeze profiler while it runs; DevTools being open and the allocation sampler do not disturb it.
 

@@ -68,9 +68,15 @@ const OTHER_BUSY_PROFILE: CpuProfile = {
 
 const IDLE_PROFILE: CpuProfile = { ...BUSY_PROFILE, samples: [2], timeDeltas: [0] };
 
+interface FreezeTime {
+  readonly endInMilliseconds: number;
+  readonly startInMilliseconds: number;
+}
+
 interface Harness {
   readonly appendedLines: string[];
   readonly component: FreezeProfilerComponent;
+  readonly isDevToolsOpen: Mock<() => boolean>;
   readonly openFile: Mock<(filePath: string) => Promise<void>>;
   readonly profiles: CpuProfile[];
   readonly rendererDebugger: MockRendererDebugger;
@@ -84,6 +90,8 @@ interface Harness {
 interface HarnessOptions {
   readonly hasDebugger?: boolean;
   readonly settings?: Partial<PluginSettings>;
+  // How long `Profiler.start` blocks the renderer.
+  readonly startDurationInMilliseconds?: number;
   readonly systemTemporaryFolder?: string;
   // `default` leaves the writer out, so the component builds its own.
   readonly writer?: 'default' | FreezeProfileWriter | null;
@@ -93,6 +101,17 @@ type MockRendererDebugger = MockSendCommand & RendererDebugger;
 
 interface MockSendCommand {
   readonly sendCommand: Mock<(method: string) => Promise<unknown>>;
+}
+
+// A segment in which `blocky` blocks the window at the given times.
+function createBusyProfile(durationInMilliseconds: number, freezes: readonly FreezeTime[]): CpuProfile {
+  const times = [0, ...freezes.flatMap(({ endInMilliseconds, startInMilliseconds }) => [startInMilliseconds, endInMilliseconds])];
+  return {
+    ...BUSY_PROFILE,
+    endTime: durationInMilliseconds * 1000,
+    samples: times.map((_time, index) => index % 2 === 0 ? 2 : 3),
+    timeDeltas: times.map((time, index) => (time - (times[index - 1] ?? 0)) * 1000)
+  };
 }
 
 function createHarness(options: HarnessOptions = {}): Harness {
@@ -109,7 +128,15 @@ function createHarness(options: HarnessOptions = {}): Harness {
   // The profile each `Profiler.stop` hands over, in order; idle once they run out.
   const profiles: CpuProfile[] = [];
   let isAttached = false;
-  const sendCommand = vi.fn((method: string) => Promise.resolve(getCommandResult(method, profiles)));
+  const createdAt = Date.now();
+  let blockedTime = 0;
+  const isDevToolsOpen = vi.fn<() => boolean>(() => false);
+  const sendCommand = vi.fn((method: string) => {
+    if (method === 'Profiler.start') {
+      blockedTime += options.startDurationInMilliseconds ?? 0;
+    }
+    return Promise.resolve(getCommandResult(method, profiles, Date.now() - createdAt + blockedTime));
+  });
   const rendererDebugger = {
     attach: (): void => {
       isAttached = true;
@@ -118,7 +145,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
       isAttached = false;
     },
     isAttached: (): boolean => isAttached,
-    isDevToolsOpen: (): boolean => false,
+    isDevToolsOpen,
     sendCommand,
     sendCommandsForJson: async (commands: readonly DebuggerCommand[]): Promise<string> => JSON.stringify(await Promise.all(commands.map(({ method }) => sendCommand(method))))
   };
@@ -151,7 +178,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     },
     logsComponent,
     now: (): number => Date.now(),
-    performanceNow: (): number => 0,
+    performanceNow: (): number => Date.now() - createdAt,
     pluginId: 'advanced-debug-mode',
     pluginNoticeComponent,
     pluginSettingsComponent,
@@ -159,16 +186,16 @@ function createHarness(options: HarnessOptions = {}): Harness {
     ...(options.writer !== 'default' && { writer: options.writer === undefined ? { write, writeReport } : options.writer })
   });
 
-  return { appendedLines, component, openFile, profiles, rendererDebugger, setAutoHide, showNotice, write, writeClipboard, writeReport };
+  return { appendedLines, component, isDevToolsOpen, openFile, profiles, rendererDebugger, setAutoHide, showNotice, write, writeClipboard, writeReport };
 }
 
-function getCommandResult(method: string, profiles: CpuProfile[]): unknown {
+function getCommandResult(method: string, profiles: CpuProfile[], clock: number): unknown {
   switch (method) {
     case 'Profiler.stop': {
       return { profile: profiles.shift() ?? IDLE_PROFILE };
     }
     case 'Runtime.evaluate': {
-      return { result: { value: 0 } };
+      return { result: { value: clock } };
     }
     default: {
       return {};
@@ -272,6 +299,39 @@ describe('FreezeProfilerComponent', () => {
     expect(historyEl.firstElementChild?.textContent).toContain('Named 2 times since');
     expect(historyEl.lastElementChild?.textContent).toContain('Blocky blocked the window for 0.5 of the last 60 s.');
     component.unload();
+  });
+
+  it('should name the freezes of a stretched segment at the time they came', async () => {
+    const { appendedLines, component, isDevToolsOpen, profiles, showNotice, writeReport } = createHarness({
+      settings: { freezeNoticeBlockedSeconds: 4, freezeNoticeCooldownInMinutes: 1 },
+      // So the segment lasts 150 s.
+      startDurationInMilliseconds: 3000
+    });
+    isDevToolsOpen.mockReturnValue(true);
+    expect(component.getStretchedSegmentDuration()).toBeNull();
+    component.load();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(component.getStretchedSegmentDuration()).toBe(150_000);
+
+    profiles.push(createBusyProfile(150_000, [
+      // Across the first 10 s, and the only one that is over the limit by itself.
+      { endInMilliseconds: 14_000, startInMilliseconds: 9000 },
+      // Two that reach the limit together, after the cooldown.
+      { endInMilliseconds: 102_000, startInMilliseconds: 100_000 },
+      { endInMilliseconds: 125_000, startInMilliseconds: 122_000 }
+    ]));
+    await vi.advanceTimersByTimeAsync(149_999);
+    expect(showNotice).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(JSON.parse(appendedLines[0] ?? '')).toMatchObject({ blockedTimeInMilliseconds: 10_000, hadKeepAlive: false });
+    expect(showNotice).toHaveBeenCalledOnce();
+    const line = getNoticeFragment(showNotice).firstElementChild?.textContent ?? '';
+    const firstTime = new Date(START + 14_000).toLocaleTimeString();
+    expect(line).toBe(`${new Date(START + 125_000).toLocaleTimeString()}: Blocky blocked the window for 5 of the last 60 s. Named 2 times since ${firstTime}.`);
+    expect(writeReport.mock.calls[0]?.[1]).toContain('Blocked for 5 of the last 60 s.');
+    component.unload();
+    await vi.advanceTimersByTimeAsync(0);
   });
 
   it('should not name a culprit under the limit', async () => {

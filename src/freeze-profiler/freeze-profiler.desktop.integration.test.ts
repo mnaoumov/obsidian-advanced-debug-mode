@@ -42,6 +42,7 @@ interface ProfileTrailLine {
   readonly blockedTimeInMilliseconds: number;
   readonly entryType: string;
   readonly garbageCollectionInMilliseconds: number;
+  readonly hadKeepAlive: boolean;
   readonly profilerOwnTimeInMilliseconds: number;
   readonly profilerWaitInMilliseconds: number;
   readonly segmentDurationInMilliseconds: number;
@@ -372,6 +373,48 @@ describe('Freeze profiler', () => {
     console.warn(lines.map((line) => `own ${String(line.profilerOwnTimeInMilliseconds)} ms, waited ${String(line.profilerWaitInMilliseconds)} ms, gap ${String(line.unrecordedGapInMilliseconds)} ms`).join('\n'));
     expect(Math.min(...lines.map((line) => line.profilerOwnTimeInMilliseconds))).toBeLessThan(150);
     expect(Math.min(...lines.map((line) => line.unrecordedGapInMilliseconds))).toBeLessThan(50);
+  });
+
+  it('should stretch the segments while DevTools is open on a large heap, and end the current one once it is closed', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {
+    await evalInObsidian({
+      async callback({ lib: { waitUntil } }): Promise<void> {
+        // Open before the profiler starts, so the keep-alive never begins.
+        const webContents = (window.electron as Partial<InteropElectronModule> | undefined)?.remote?.getCurrentWebContents();
+        webContents?.openDevTools();
+        await waitUntil({ message: 'DevTools opens', predicate: () => webContents?.isDevToolsOpened() ?? false });
+      }
+    });
+    await installProbe(
+      'this.kept = []; for (let i = 0; i < 4000000; i++) { this.kept.push({ index: i, nested: { text: String(i) } }); } this.registerInterval(window.setInterval(function blockInPieces() { const end = performance.now() + 300; while (performance.now() < end) {} }, 400));'
+    );
+    await enableAdvancedDebugMode({ shouldMonitorFreezes: true });
+
+    const stretchedText = await pollInObsidian({
+      poll({ app }): string {
+        document.querySelector<HTMLElement>('.advanced-debug-mode-freeze-profile')?.closest('.modal-container')?.querySelector<HTMLElement>('.modal-bg')?.click();
+        app.commands.executeCommandById('advanced-debug-mode:show-freeze-profile');
+        return document.querySelector('.advanced-debug-mode-freeze-profile')?.textContent ?? '';
+      },
+      timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS,
+      until: (text) => text.includes('the current segment lasts up to')
+    });
+    const stretchedSeconds = Number(/lasts up to (?<Seconds>\d+) s/.exec(stretchedText)?.groups?.['Seconds']);
+    expect(stretchedSeconds).toBeGreaterThan(10);
+
+    await evalInObsidian({
+      callback(): void {
+        (window.electron as Partial<InteropElectronModule> | undefined)?.remote?.getCurrentWebContents().closeDevTools();
+      }
+    });
+    await pollInObsidian({
+      poll: () => document.title,
+      timeoutInMilliseconds: SEGMENT_TIMEOUT_IN_MILLISECONDS * 2,
+      until: () => readProfileLines().filter((line) => line.hadKeepAlive).length >= 2
+    });
+    const lines = readProfileLines();
+    console.warn(`Stretched to ${String(stretchedSeconds)} s.\n${lines.map((line) => `${String(line.segmentDurationInMilliseconds)} ms, keep-alive ${String(line.hadKeepAlive)}, own ${String(line.profilerOwnTimeInMilliseconds)} ms`).join('\n')}`);
+    expect(lines[0]?.hadKeepAlive).toBe(false);
+    expect(lines.findLastIndex((line) => !line.hadKeepAlive)).toBeLessThan(lines.findIndex((line) => line.hadKeepAlive));
   });
 
   it('should give no notice in an idle vault, and cost little', { timeout: TEST_TIMEOUT_IN_MILLISECONDS }, async () => {

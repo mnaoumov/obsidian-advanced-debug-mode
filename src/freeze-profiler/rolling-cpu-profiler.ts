@@ -27,6 +27,8 @@ import { acquireDebuggerAttachment } from '../diagnostics/renderer-debugger.ts';
  * One segment of the rolling profile.
  */
 export interface ProfileSegment {
+  // Whether the keep-alive ran beside the segment. Without it each start blocks the renderer, so segments are stretched.
+  readonly hadKeepAlive: boolean;
   // The time the renderer spent on starting, stopping and handing over the segment: the profiler's own cost, without the
   // sampling.
   readonly ownTimeInMilliseconds: number;
@@ -76,6 +78,14 @@ interface RollingCpuProfilerConstructorParams {
   readonly segmentDurationInMilliseconds: number;
 }
 
+interface RollingCpuProfilerHandOverParams {
+  readonly batch: CommandBatch;
+  readonly hadKeepAlive: boolean;
+  // Where the result of `Profiler.stop` stands in the batch.
+  readonly stopIndex: number;
+  readonly timestamp: number;
+}
+
 // Always the same text, so V8 finds it in its compilation cache instead of adding a script each time.
 const CLOCK_COMMAND = createEvaluateCommand('performance.now()');
 // Two names in turn, for the same reason.
@@ -86,7 +96,8 @@ const KEEP_ALIVE_RENEWAL_IN_MILLISECONDS = 300_000;
 const KEEP_ALIVE_MAX_AGE_IN_MILLISECONDS = 3_600_000;
 // Without a keep-alive each start is expensive, so segments grow until the starts take at most this share of the time.
 const MAX_OWN_TIME_SHARE = 0.02;
-const MAX_SEGMENT_DURATION_IN_MILLISECONDS = 60_000;
+// Bounds the samples a segment collects, and a wrong cost reading. It defeats the share only past 72 s per start.
+const MAX_SEGMENT_DURATION_IN_MILLISECONDS = 3_600_000;
 const MICROSECONDS_PER_MILLISECOND = 1000;
 
 export class RollingCpuProfiler {
@@ -107,7 +118,11 @@ export class RollingCpuProfiler {
   private previousEndTime: null | number = null;
   private releaseAttachment: (() => void) | null = null;
   private readonly samplingIntervalInMicroseconds: number;
+  // How long the current segment is to last, unless DevTools is closed before.
+  private segmentDuration: number;
   private readonly segmentDurationInMilliseconds: number;
+  // On the clock of `performanceNow`.
+  private segmentEndsAt = 0;
   private segmentTimestamp = 0;
   private timeoutId: null | number = null;
   private unregisterBackground: (() => void) | null = null;
@@ -120,6 +135,16 @@ export class RollingCpuProfiler {
     this.performanceNow = params.performanceNow ?? ((): number => performance.now());
     this.samplingIntervalInMicroseconds = params.samplingIntervalInMicroseconds;
     this.segmentDurationInMilliseconds = params.segmentDurationInMilliseconds;
+    this.segmentDuration = params.segmentDurationInMilliseconds;
+  }
+
+  /**
+   * How long the current segment is to last: longer than asked for while there is no keep-alive and starts are expensive.
+   *
+   * @returns The duration, in milliseconds.
+   */
+  public getCurrentSegmentDuration(): number {
+    return this.segmentDuration;
   }
 
   /**
@@ -206,10 +231,11 @@ export class RollingCpuProfiler {
     // A rotation that was running when the stop came has scheduled the next one.
     this.clearTimer();
     this.isSegmentRecording = false;
+    const isHadKeepAlive = this.keepAlive !== null;
     this.keepAlive = null;
     // The disable ends the keep-alive in this session alone, and throws its samples away.
     const batch = await this.sendBatch([{ method: 'Profiler.stop' }, { method: 'Profiler.disable' }]);
-    this.handOver(batch, 0, this.segmentTimestamp);
+    this.handOver({ batch, hadKeepAlive: isHadKeepAlive, stopIndex: 0, timestamp: this.segmentTimestamp });
   }
 
   // Runs one debugger operation after the previous one, so a rotation, a pause and a stop never interleave.
@@ -236,7 +262,7 @@ export class RollingCpuProfiler {
     this.onError(error);
   }
 
-  private handOver(batch: CommandBatch, stopIndex: number, timestamp: number): void {
+  private handOver({ batch, hadKeepAlive, stopIndex, timestamp }: RollingCpuProfilerHandOverParams): void {
     const { profile } = batch.results[stopIndex] as ProfilerStopResult;
     const unrecordedGapInMilliseconds = this.previousEndTime === null ? 0 : Math.max(0, profile.startTime - this.previousEndTime) / MICROSECONDS_PER_MILLISECOND;
     this.previousEndTime = profile.endTime;
@@ -244,13 +270,17 @@ export class RollingCpuProfiler {
     const waitInMilliseconds = this.pendingWaitInMilliseconds + batch.waitInMilliseconds;
     this.pendingOwnTimeInMilliseconds = 0;
     this.pendingWaitInMilliseconds = 0;
-    this.onSegment({ ownTimeInMilliseconds, profile, timestamp, unrecordedGapInMilliseconds, waitInMilliseconds });
+    this.onSegment({ hadKeepAlive, ownTimeInMilliseconds, profile, timestamp, unrecordedGapInMilliseconds, waitInMilliseconds });
   }
 
   private onSegmentStarted(batch: CommandBatch): void {
     this.segmentTimestamp = Math.round(this.now() - (this.performanceNow() - batch.lastCommandClock));
     this.isSegmentRecording = true;
-    this.scheduleRotation(batch.ownTimeInMilliseconds);
+    this.segmentDuration = this.keepAlive
+      ? this.segmentDurationInMilliseconds
+      : Math.min(Math.max(this.segmentDurationInMilliseconds, batch.ownTimeInMilliseconds / MAX_OWN_TIME_SHARE), MAX_SEGMENT_DURATION_IN_MILLISECONDS);
+    this.segmentEndsAt = this.performanceNow() + this.segmentDuration;
+    this.scheduleRotation();
   }
 
   // Called only by a recording made by hand, after its `pause`. A profiler stopped meanwhile is unregistered, so it is
@@ -267,23 +297,32 @@ export class RollingCpuProfiler {
     }
 
     // Before the stop: a keep-alive begun while the segment still records costs nothing.
+    const isHadKeepAlive = this.keepAlive !== null;
     const keepAliveCommands = this.updateKeepAlive();
     const timestamp = this.segmentTimestamp;
     const batch = await this.sendBatch([...keepAliveCommands, { method: 'Profiler.stop' }, { method: 'Profiler.start' }]);
     // Before the hand-over, so its analysis is on the next segment's clock already.
     this.onSegmentStarted(batch);
-    this.handOver(batch, keepAliveCommands.length, timestamp);
+    this.handOver({ batch, hadKeepAlive: isHadKeepAlive, stopIndex: keepAliveCommands.length, timestamp });
   }
 
-  private scheduleRotation(ownTimeInMilliseconds: number): void {
+  // A stretched segment ends as soon as DevTools is closed: the keep-alive can begin while it still records, so its
+  // rotation and every later one are cheap.
+  private async rotateWhenDue(): Promise<void> {
+    if (!this.keepAlive && this.performanceNow() < this.segmentEndsAt && this.cdp.isDevToolsOpen()) {
+      this.scheduleRotation();
+      return;
+    }
+    await this.rotate();
+  }
+
+  // The timer fires every segment duration asked for, also within a stretched segment, to see whether DevTools is closed.
+  private scheduleRotation(): void {
     this.clearTimer();
-    const duration = this.keepAlive
-      ? this.segmentDurationInMilliseconds
-      : Math.min(Math.max(this.segmentDurationInMilliseconds, ownTimeInMilliseconds / MAX_OWN_TIME_SHARE), MAX_SEGMENT_DURATION_IN_MILLISECONDS);
     this.timeoutId = window.setTimeout(() => {
       this.timeoutId = null;
-      invokeAsyncSafely(() => this.enqueue(() => this.rotate()));
-    }, duration);
+      invokeAsyncSafely(() => this.enqueue(() => this.rotateWhenDue()));
+    }, Math.min(this.segmentDurationInMilliseconds, this.segmentEndsAt - this.performanceNow()));
   }
 
   // Sends the commands in one go between clock readings. The renderer runs them in order on its main thread, so the time

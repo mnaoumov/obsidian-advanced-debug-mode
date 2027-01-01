@@ -24,6 +24,7 @@ interface OpenModalParams {
   readonly noticeLines?: readonly string[];
   readonly overhead?: FreezeProfilerOverhead;
   readonly records?: readonly FreezeProfileRecord[];
+  readonly stretchedSegmentDuration?: number;
   readonly totals?: BlockedTimeTotals;
 }
 
@@ -38,6 +39,7 @@ const RECORD: FreezeProfileRecord = {
     garbageCollectionInMilliseconds: 0,
     shares: [{ culprit: PLUGIN, garbageCollectionInMilliseconds: 0, heaviestStack: ['block plugin:blocky', 'tick app.js:1'], ownTimeInMilliseconds: 2000 }]
   },
+  hadKeepAlive: true,
   ownTimeInMilliseconds: 40,
   profileFilePath: '/tmp/freeze-profile.cpuprofile',
   timestamp: Date.UTC(2026, 11, 14, 16, 0, 0),
@@ -67,6 +69,7 @@ function openModal(params: OpenModalParams = {}): OpenedModal {
       getOverhead: () => params.overhead ?? NO_OVERHEAD,
       getPluginName: (pluginId: string) => pluginId === 'blocky' ? 'Blocky' : null,
       getRecords: () => params.records ?? [],
+      getStretchedSegmentDuration: () => params.stretchedSegmentDuration ?? null,
       getTotals: () => params.totals ?? { blockedTimeInMilliseconds: 0, culprits: [] },
       getWindowInMilliseconds: () => 60_000,
       isRunning: () => params.isRunning ?? true,
@@ -95,6 +98,12 @@ describe('FreezeProfileModal', () => {
     const { contentEl } = openModal({ noticeLines: ['Blocky blocked the window'] }).modal;
     expect(contentEl.textContent).toContain('Named in a notice since the plugin loaded:');
     expect(contentEl.querySelector('.advanced-debug-mode-freeze-notices')?.textContent).toBe('Blocky blocked the window');
+  });
+
+  it('should say that segments are stretched, and why', () => {
+    expect(openModal().modal.contentEl.textContent).not.toContain('DevTools');
+    expect(openModal({ stretchedSegmentDuration: 165_000 }).modal.contentEl.textContent).toContain('While DevTools is open, each new segment blocks the window');
+    expect(openModal({ stretchedSegmentDuration: 165_000 }).modal.contentEl.textContent).toContain('the current segment lasts up to 165 s');
   });
 
   it('should list the totals, the cost and each segment with its stacks', () => {
