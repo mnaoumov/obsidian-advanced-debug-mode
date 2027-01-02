@@ -26,14 +26,14 @@ Only files the plugin wrote by itself are deleted, recognized by their names. Wh
 
 With **Keep logs** off, the plugin writes no log by itself: no trail, no freeze profile, no report, no stall capture, no startup history and no automatic heap snapshot. It then offers to delete the logs it already kept. The notices, their details, **Copy report** and the histories in Obsidian still work until it closes, and what you ask for by a command is still written.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn the logs off
 ---
 await require('/demoSetup.ts').changeSettings(app, { shouldKeepLogs: false });
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn the logs back on
 ---

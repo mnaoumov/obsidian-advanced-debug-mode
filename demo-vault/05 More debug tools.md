@@ -10,7 +10,7 @@ Obsidian's desktop app has DevTools built in; the mobile app does not, which mak
 - On desktop this is unnecessary (`Ctrl + Shift + I` already opens DevTools), so the button is aimed at mobile. On desktop the in-page DevTools does not even start until you first show its button, because its console wraps every `console.*` method (see [Console messages keep their real source](#console-messages-keep-their-real-source)).
 - On mobile it starts with the plugin, so its console already holds what was logged before you open it.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Toggle the DevTools button
 ---
@@ -32,14 +32,14 @@ On desktop, `Ctrl + Shift + I` opens Obsidian's DevTools, but only once the app 
 
 Turn on **Load first** (next section) so DevTools opens before the other plugins load.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Open DevTools on the Console panel
 ---
 require('/demoSetup.ts').openDevToolsOnConsole(app);
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Close DevTools again
 ---
@@ -54,14 +54,14 @@ Obsidian loads the enabled plugins one at a time, in the order of `.obsidian/com
 
 **Load first** in the **Load order** group keeps `Advanced Debug Mode` first in that file, so it sees every other plugin start. The new order applies from the next start of the app, and at that start a notice names any plugin that still loaded before it. Turning the setting off leaves the order as it is. The plugin load delays and the plugin load times keep it first while they are on as well.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Load Advanced Debug Mode first
 ---
 await require('/demoSetup.ts').changeSettings(app, { shouldLoadFirst: true });
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Stop keeping Advanced Debug Mode first
 ---
@@ -97,7 +97,7 @@ Plugins built on `@mnaoumov/obsidian-lib` log under their own id: the plugin's m
 - Run `Advanced Debug Mode: Toggle debug messages for a plugin...` to flip a single plugin from a picker that lists every installed plugin, marked `On` or `Off`.
 - Or open **Settings -> Community plugins -> `Advanced Debug Mode`** and use the **Plugin debug messages** group, which has a toggle per installed plugin and an **Open as a view** button.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Open the plugin debug messages view
 ---
@@ -138,7 +138,7 @@ Each line reads like `[2026-11-27 02:05:09.007] Notice shown (Templater (templat
 
 Pressing it with nothing running is harmless. The signal is aborted and immediately replaced with a fresh one, so the next operation does not start out already cancelled - which is exactly what a plain `AbortController` gets wrong, and why the library wraps it.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Abort the running operation
 ---

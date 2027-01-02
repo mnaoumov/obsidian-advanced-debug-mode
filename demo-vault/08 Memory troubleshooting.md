@@ -19,7 +19,7 @@ The trail, the snapshots and the allocation profiles go to the `memory` subfolde
 
 1. Turn the monitor on, sampling every 2 seconds:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Turn the memory monitor on
    ---
@@ -34,7 +34,7 @@ The trail, the snapshots and the allocation profiles go to the `memory` subfolde
 
 4. Turn the monitor off again:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Turn the memory monitor off
    ---

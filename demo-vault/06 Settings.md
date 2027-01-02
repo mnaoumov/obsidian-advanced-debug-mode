@@ -149,35 +149,35 @@ Change any of these and reproduce the matching scenario to watch the behavior up
 
 The quickest loop is: press a button here, then re-run the thrower in [02 Long stack traces](<./02 Long stack traces.md>) and read the console.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Short native traces (long stack traces off)
 ---
 await require('/demoSetup.ts').changeSettings(app, { shouldIncludeLongStackTraces: false });
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Long stack traces on (the default)
 ---
 await require('/demoSetup.ts').changeSettings(app, { shouldIncludeLongStackTraces: true });
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Show Obsidian and Electron internal frames too
 ---
 await require('/demoSetup.ts').changeSettings(app, { shouldIncludeInternalStackFrames: true });
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Cap traces at 20 frames
 ---
 await require('/demoSetup.ts').changeSettings(app, { stackTraceLimit: 20 });
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Restore every default on this page
 ---

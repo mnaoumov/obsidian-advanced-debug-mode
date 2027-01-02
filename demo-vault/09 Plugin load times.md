@@ -31,7 +31,7 @@ On mobile there is no history file, so the report has no **Over the recorded sta
 
 1. Turn the measurement on:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Measure plugin load times
    ---
@@ -46,7 +46,7 @@ On mobile there is no history file, so the report has no **Over the recorded sta
 
 4. Turn the measurement off again:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Stop measuring plugin load times
    ---
