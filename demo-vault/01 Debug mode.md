@@ -6,7 +6,7 @@ Obsidian has a built-in **debug mode**. When it is off (the default), Obsidian s
 
 ## How to turn it on
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn debug mode on
 ---
@@ -19,14 +19,14 @@ Obsidian reloads the plugins so the source maps take effect.
 
 Everything in this vault reads differently depending on whether debug mode is on, and the toggle reloads plugins - so check rather than flip:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Is debug mode on?
 ---
 require('/demoSetup.ts').reportDebugMode(app);
 ```
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn debug mode off
 ---

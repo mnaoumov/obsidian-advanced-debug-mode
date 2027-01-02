@@ -19,7 +19,7 @@ The bisect finds a slowness that comes back on every startup. One that comes and
 
 1. Open the start window:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Start startup bisect
    ---
@@ -30,7 +30,7 @@ The bisect finds a slowness that comes back on every startup. One that comes and
 
 2. Stop a bisect early and get your plugins back:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Cancel startup bisect
    ---

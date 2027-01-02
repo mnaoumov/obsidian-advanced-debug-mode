@@ -71,7 +71,7 @@ While the switch is on, the debugger stays attached to the window, because the p
 
 To try it, turn it on, then run something that keeps the window busy for longer than the threshold; with the threshold at 5 seconds, a 7-second busy loop gives one capture:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn the stall capture on, with a 5 s threshold
 ---
@@ -80,7 +80,7 @@ await require('/demoSetup.ts').changeSettings(app, { shouldCaptureStalls: true, 
 
 Manual equivalent: turn **Capture stalls** on in the plugin's settings, and set **Stall threshold** to 5.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn the stall capture off
 ---
@@ -140,7 +140,7 @@ The file is removed when the switch goes off, the plugin unloads or the window r
 
 1. Turn the monitor on:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Turn the freeze monitor on
    ---
@@ -151,7 +151,7 @@ The file is removed when the switch goes off, the plugin unloads or the window r
 
 2. Freeze Obsidian for half a second:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Freeze for 500 ms
    ---
@@ -165,7 +165,7 @@ The file is removed when the switch goes off, the plugin unloads or the window r
 
 4. Turn the monitor off again:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Turn the freeze monitor off
    ---

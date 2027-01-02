@@ -42,7 +42,7 @@ The profile is recorded through the renderer's DevTools protocol debugger. It wo
 
 1. Record a profile:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Record CPU profile
    ---
@@ -53,7 +53,7 @@ The profile is recorded through the renderer's DevTools protocol debugger. It wo
 
 2. While it records, keep Obsidian busy for a second:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Busy for 1 s
    ---

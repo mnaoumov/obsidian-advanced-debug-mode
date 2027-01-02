@@ -12,7 +12,7 @@ This is the headline feature. When an error is thrown after it has passed throug
 2. Click the **Run** button below. It deliberately throws `Error from alpha11` after routing through nine different async hops.
 3. Read the stack trace that appears in the console.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Throw an error through async boundaries
 ---

@@ -17,7 +17,7 @@ Both live in **Settings -> Community plugins -> `Advanced Debug Mode`** and are 
 
 1. Turn the timeouts off:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Let long running tasks run (start debugging)
    ---
@@ -29,7 +29,7 @@ Both live in **Settings -> Community plugins -> `Advanced Debug Mode`** and are 
 2. Set your breakpoints in DevTools and reproduce the slow operation - it will now wait on your breakpoints instead of being aborted.
 3. When you are done, turn the setting back on so Obsidian's normal safety timeouts are restored:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Restore the timeouts (stop debugging)
    ---
@@ -55,7 +55,7 @@ The timeout one is **Terminate operations on timeout** (`typescript-lib:terminat
 
 Turn it off before debugging a plugin built on that library:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Keep timed out operations running (start debugging)
 ---
@@ -66,7 +66,7 @@ Manual equivalent: open **Settings -> Community plugins -> `Advanced Debug Mode`
 
 And back on when you are done:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Terminate timed out operations again (stop debugging)
 ---

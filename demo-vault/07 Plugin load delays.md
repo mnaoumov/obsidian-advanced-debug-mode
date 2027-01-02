@@ -27,7 +27,7 @@ Every delay that ran is reported: one notice after startup with the total, and o
 
 1. Turn the delays on, with every plugin enabled from now on loading one second later:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Delay every plugin by 1 second
    ---
@@ -40,7 +40,7 @@ Every delay that ran is reported: one notice after startup with the total, and o
 
 3. Turn the delays off again:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Stop delaying plugins
    ---

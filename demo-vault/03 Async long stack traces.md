@@ -12,7 +12,7 @@ async function alpha() {
 
 ## Turn it on
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Include async long stack traces
 ---
@@ -27,7 +27,7 @@ Manual equivalent: open **Settings -> Community plugins -> `Advanced Debug Mode`
 
 With DevTools open on the **Console** tab, click the button. It awaits two async hops and then throws.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Throw an error through async/await
 ---
@@ -53,7 +53,7 @@ With the setting on, the trace keeps the `--- async ---` hops back through `barA
 
 Turn it off again when you are done:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Stop including async long stack traces (the default)
 ---

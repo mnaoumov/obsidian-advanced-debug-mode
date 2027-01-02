@@ -25,7 +25,7 @@ Obsidian's own startup breakdown (the vault, the workspace and the core plugins)
 
 1. Copy the report:
 
-   ```code-button
+   ```codescript-toolkit-button
    ---
    caption: Copy performance report
    ---
